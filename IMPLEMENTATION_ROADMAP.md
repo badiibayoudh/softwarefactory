@@ -2,6 +2,24 @@
 
 Specification: [Software Factory Architecture and Implementation Specification](docs/Software_Factory_Architecture_and_Implementation_Specification.md). The factory and Gateway are separate repositories.
 
+## Interactive IDE worker roadmap
+
+The [Phase A assessment and proposed design](docs/Interactive_IDE_Worker_Phase_A.md) is the current plan for the interactive workflow. This roadmap uses the existing Gateway and Dagu foundation. Earlier numbered phases below retain the evidence from the previous design.
+
+| Phase | Status | Exit criteria |
+|---|---|---|
+| A — Assessment and design | Complete and approved | Current implementation, gaps, design decisions, proposed workflow, files and acceptance criteria recorded. Gateway 69/69, Factory Release build, readiness fixtures, Dagu smoke and Dagu approval regressions passed. |
+| B — Interactive worker foundation | Implemented, fixture verified | IDE discovery and mode-specific preflight, structured Cline handoff, and isolated Git worktrees. Temporary repositories verify that existing uncommitted files survive. |
+| C — Workflow integration | Implemented, local Dagu verified | Dagu 2.27.0 runs plan revisions and native approval/rejection. Local fixtures verify keyless mock planning, durable outcome/restart handling, one-worker admission and memory deferral. |
+| D — Quality and PR | Implemented, fixture verified | The real Dagu workflow records a failed gate, rewinds to a correction handoff and resumes through final approval. Publication guards and replay were verified with simulated GitHub. |
+| E — Windows validation and operation | Automated validation complete, live acceptance blocked | The Windows runbook, all 69 Gateway regressions, the existing Factory suites and the new IDE/Dagu fixture passed. Live Cline/provider and GitHub acceptance remain pending. |
+
+Read the [Windows workflow runbook](docs/Interactive_IDE_Worker_Operations.md) for setup and live acceptance. After the Gateway restart, Factory doctor reported interactive readiness and discovered VS Code and Cline. Live keyless Gateway checks verified a scoped SSE reply with token estimates and a function-call round trip with a synthetic tool. The retry returned a validated tool call in 12.8 seconds, reused the same ChatGPT conversation for its result, and returned the final reply in 55.6 seconds. Both diagnostic sessions were closed.
+
+After memory was freed, the resource check passed at 4,540 MiB of available physical memory against the 4,096 MiB floor. Full live Factory acceptance still needs an active GitHub CLI login and a configured, approved disposable repository and issue. The live test through Cline itself, the existing MCP configuration, and GitHub publication remain pending. The Dagu workflow passed again with simulated services.
+
+## Earlier foundation milestones
+
 | Phase | Status | Evidence |
 |---|---|---|
 | 0 — Discovery | Verified | [Baseline](docs/BASELINE.md), 55 Gateway tests passed. Existing HTTP multiplexing is verified and legacy browser transcript matching has no authenticated owner. |

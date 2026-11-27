@@ -1,0 +1,87 @@
+
+description: Supervised Cline implementation with exact plan and publication approvals
+queue: factory-local
+dotenv: []
+max_active_steps: 1
+handler_on:
+  failure:
+    run: dotnet "${env.FACTORY_CLI_DLL}" run sync
+    timeout_sec: 15
+  abort:
+    run: dotnet "${env.FACTORY_CLI_DLL}" run sync
+    timeout_sec: 15
+steps:
+  - id: plan
+    run: dotnet "${env.FACTORY_CLI_DLL}" run plan
+    timeout_sec: 420
+    outputs:
+      - name: planSha256
+      - name: planPath
+    approval:
+      prompt: Review ${steps.plan.outputs.planPath}. Enter SHA-256 ${steps.plan.outputs.planSha256} to approve. Request changes to revise. For a manual plan, update the draft before requesting changes.
+      input: [APPROVED_PLAN_SHA256, FEEDBACK]
+
+  - id: prepare
+    depends: [plan]
+    env:
+      VALIDATED_PLAN_SHA256: ${steps.plan.outputs.planSha256}
+    run: dotnet "${env.FACTORY_CLI_DLL}" run prepare
+    timeout_sec: 180
+    outputs:
+      - name: factoryRunId
+      - name: handoffId
+      - name: workspace
+      - name: promptPath
+
+  - id: worker_outcome
+    depends: [prepare]
+    action: human.task
+    with:
+      prompt: "Start Factory run ${steps.prepare.outputs.factoryRunId} using the CLI. In Cline, implement the prompt at ${steps.prepare.outputs.promptPath} in ${steps.prepare.outputs.workspace}. Stop the worker before submitting the outcome."
+      form:
+        type: object
+        properties:
+          outcome:
+            type: string
+            enum: [completed, failed, cancelled, changes_requested, blocked]
+          candidate:
+            type: string
+            title: Exact candidate commit, for completed only
+            default: ""
+          notes:
+            type: string
+            default: ""
+            maxLength: 2000
+          stopped:
+            type: boolean
+            title: I confirm Cline is no longer running this task
+        required: [outcome, stopped]
+
+  - id: record
+    depends: [worker_outcome]
+    env:
+      FACTORY_HANDOFF_ID: ${steps.prepare.outputs.handoffId}
+      FACTORY_WORKER_OUTCOME: ${steps.worker_outcome.outputs.outcome}
+      FACTORY_CANDIDATE_SHA: ${steps.worker_outcome.outputs.candidate}
+      FACTORY_WORKER_NOTES: ${steps.worker_outcome.outputs.notes}
+      FACTORY_WORKER_STOPPED: ${steps.worker_outcome.outputs.stopped}
+    run: dotnet "${env.FACTORY_CLI_DLL}" run report
+    timeout_sec: 180
+
+  - id: review
+    depends: [record]
+    run: dotnet "${env.FACTORY_CLI_DLL}" run validate
+    timeout_sec: 2400
+    outputs:
+      - name: qualityStatus
+      - name: evidenceSha256
+      - name: reviewPath
+    approval:
+      prompt: "Quality result: ${steps.review.outputs.qualityStatus}. Inspect ${steps.review.outputs.reviewPath}. If quality passed, review the exact candidate, record acceptance evidence, and enter the evidence SHA-256 ${steps.review.outputs.evidenceSha256}. Enter true only to authorize a branch push, draft PR and issue update. Otherwise, use Request changes or Reject."
+      input: [APPROVED_EVIDENCE_SHA256, FACTORY_REVIEW_NOTES, FACTORY_PUBLISH_APPROVED, FEEDBACK, FACTORY_SCOPE_CHANGED]
+      rewind_to: prepare
+
+  - id: publish
+    depends: [review]
+    run: dotnet "${env.FACTORY_CLI_DLL}" run publish
+    timeout_sec: 420

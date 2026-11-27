@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "repository": "owner/example",
+  "baseCommit": "0000000000000000000000000000000000000000",
+  "baseBranch": "main",
+  "validationProfile": "dotnet",
+  "resourceClasses": ["local-build"],
+  "execution": {
+    "mode": "interactive-ide",
+    "maxParallelAgents": 1,
+    "requirePlanApproval": true,
+    "requireImplementationApproval": true
+  },
+  "ide": {
+    "autoOpenWorkspace": true,
+    "reuseWindow": false
+  },
+  "gatewayModel": "auto",
+  "planningMode": "manual",
+  "validation": {
+    "maxCorrections": 1,
+    "commands": [
+      { "id": "build", "tool": "dotnet", "arguments": ["build", "--configuration", "Release"], "timeoutSeconds": 300 },
+      { "id": "unit-tests", "tool": "dotnet", "arguments": ["test", "--configuration", "Release", "--no-build"], "timeoutSeconds": 300 }
+    ]
+  },
+  "projectContext": ["Use the project's existing architecture and dependencies."],
+  "codingStandards": ["Follow existing conventions and keep changes within the approved scope."],
+  "mcpCapabilities": ["Godot, Mobile or Context7 when relevant and already configured in Cline."]
+}

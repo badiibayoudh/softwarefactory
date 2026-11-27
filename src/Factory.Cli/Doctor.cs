@@ -9,10 +9,10 @@ internal static partial class Doctor
     [GeneratedRegex(@"(?<!\d)\d+\.\d+\.\d+(?:\.windows\.\d+)?\b")]
     private static partial Regex VersionPattern();
 
-    public static async Task<IReadOnlyList<Check>> CheckAsync(LocalSettings settings, CancellationToken cancellation)
+    public static async Task<IReadOnlyList<Check>> CheckAsync(LocalSettings settings, CancellationToken cancellation, bool includeCline)
     {
         var checks = new List<Check>();
-        foreach (var tool in settings.Tools)
+        foreach (var tool in settings.Tools.Where(tool => includeCline || tool.Id != "cline"))
             checks.Add(await VersionAsync(tool, cancellation));
         return checks;
     }

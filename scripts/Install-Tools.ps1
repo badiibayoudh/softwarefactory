@@ -1,3 +1,4 @@
+param([switch] $IncludeHeadlessCline)
 $ErrorActionPreference = 'Stop'
 if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
     throw 'These version pins and checksums are for Windows x64.'
@@ -37,6 +38,8 @@ foreach ($release in $releases) {
     & $exe $release.VersionArg
     if ($LASTEXITCODE -ne 0) { throw "Version check failed for $($release.Folder)." }
 }
+
+if (!$IncludeHeadlessCline) { return }
 
 $clineRoot = Join-Path $toolRoot 'cline-3.0.76'
 $cline = Join-Path $clineRoot 'node_modules/@cline/cli-windows-x64/bin/cline.exe'

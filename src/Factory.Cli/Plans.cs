@@ -6,7 +6,9 @@ using System.Text.RegularExpressions;
 namespace Factory;
 
 internal sealed record ProjectProfile(int SchemaVersion, string Repository, string BaseCommit,
-    string ValidationProfile, string[] ResourceClasses);
+    string ValidationProfile, string[] ResourceClasses, string BaseBranch = "main",
+    string GatewayModel = "auto", string PlanningMode = "manual", ExecutionSettings? Execution = null, IdeSettings? Ide = null,
+    ValidationSettings? Validation = null, string[]? ProjectContext = null, string[]? CodingStandards = null, string[]? McpCapabilities = null);
 internal sealed record Plan(int SchemaVersion, string PlanId, string Repository, string BaseCommit, string Objective, PlanItem[] Items);
 internal sealed record PlanItem(string Key, string Title, string[] Scope, string[] AcceptanceCriteria, string[] Dependencies,
     string ValidationProfile, string[] ResourceClasses, string Risk);
@@ -75,7 +77,7 @@ internal static partial class Plans
         return new(plan.PlanId, profile.Repository, plan.BaseCommit, Convert.ToHexStringLower(SHA256.HashData(bytes)), [.. order]);
     }
 
-    private static (T Value, byte[] Bytes) Read<T>(string path, int limit) where T : class
+    internal static (T Value, byte[] Bytes) Read<T>(string path, int limit) where T : class
     {
         using var file = File.OpenRead(path);
         if (file.Length < 1 || file.Length > limit) throw new PlanException("artifact_size", "The plan or policy artifact exceeds its size limit.");

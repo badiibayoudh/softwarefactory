@@ -28,17 +28,23 @@ internal static class GatewayHealth
         MaxDepth = 12
     };
 
-    public static async Task<GatewayProbe> CheckAsync(string baseUrl, GatewayCheckMode mode, CancellationToken cancellation)
+    public static Uri? BaseUri(string baseUrl)
     {
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var endpoint) || endpoint.Scheme != Uri.UriSchemeHttp ||
             endpoint.Host is not ("localhost" or "127.0.0.1" or "[::1]") ||
             endpoint.UserInfo.Length > 0 || endpoint.Query.Length > 0 || endpoint.Fragment.Length > 0)
-            return new("gateway", false, "loopback_v1_required", false);
+            return null;
 
         var path = endpoint.AbsolutePath.TrimEnd('/');
-        var scoped = path.Split('/', StringSplitOptions.RemoveEmptyEntries) is ["sessions", var id, "v1"] &&
-            Guid.TryParseExact(id, "D", out _);
-        if (path != "/v1" && !scoped) return new("gateway", false, "loopback_v1_required", false);
+        if (path == "/v1") return endpoint;
+        return path.Split('/') is ["", "sessions", var id, "v1"] && Guid.TryParseExact(id, "D", out _) ? endpoint : null;
+    }
+
+    public static async Task<GatewayProbe> CheckAsync(string baseUrl, GatewayCheckMode mode, CancellationToken cancellation)
+    {
+        if (BaseUri(baseUrl) is not { } endpoint) return new("gateway", false, "loopback_v1_required", false);
+        var path = endpoint.AbsolutePath.TrimEnd('/');
+        var scoped = path != "/v1";
 
         using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
         {

@@ -6,7 +6,7 @@ internal sealed record LocalSettings(string Gateway, IReadOnlyList<Tool> Tools)
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var tools = Path.Combine(local, "software-factory", "tools");
-        return new(Environment.GetEnvironmentVariable("FACTORY_GATEWAY_URL") ?? "http://127.0.0.1:18790/v1", [
+        return new(Env.Get("FACTORY_GATEWAY_URL") ?? "http://127.0.0.1:18790/v1", [
             new("git", "git", "--version", null),
             new("node", "node", "--version", null),
             new("dotnet", "dotnet", "--version", null),
