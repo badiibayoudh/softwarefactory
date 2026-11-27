@@ -14,7 +14,6 @@ internal static partial class Doctor
         var checks = new List<Check>();
         foreach (var tool in settings.Tools)
             checks.Add(await VersionAsync(tool, cancellation));
-        checks.Add(await GatewayHealth.CheckAsync(settings.Gateway, cancellation));
         return checks;
     }
 
@@ -54,4 +53,3 @@ internal static partial class Doctor
         }
     }
 }
-

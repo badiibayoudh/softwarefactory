@@ -18,4 +18,4 @@ internal sealed record LocalSettings(string Gateway, IReadOnlyList<Tool> Tools)
 }
 
 internal sealed record Tool(string Id, string Executable, string VersionArgument, string? PinnedVersion);
-internal sealed record Check(string Name, bool Ready, string Code, string? Version = null, string? Transport = null);
+internal sealed record Check(string Name, bool Ready, string Code, string? Version = null);

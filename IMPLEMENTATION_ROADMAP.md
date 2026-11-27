@@ -5,7 +5,7 @@ Specification: [Software Factory Architecture and Implementation Specification](
 | Phase | Status | Evidence |
 |---|---|---|
 | 0 — Discovery | Verified | [Baseline](docs/BASELINE.md), 55 Gateway tests passed. Existing HTTP multiplexing is verified and legacy browser transcript matching has no authenticated owner. |
-| 1 — Gateway foundation | Verified with mock transport and injected provider responses | `codex/factory-gateway-foundation`, 61/61 Gateway tests, including all 55 baseline tests. See verification below. |
+| 1 — Gateway foundation | Verified with mock transport and injected provider responses | Gateway `main` at `037aada`, 63/63 Gateway tests, including all 55 baseline tests. See verification below. |
 | 2 — Local tools and Dagu | Local infrastructure verified | `codex/software-factory`, .NET build with zero warnings/errors, real Windows Dagu workflow, loopback authentication check and resource preflight. |
 | 3 — Planning and GitHub | Local plan and approval verified | Strict schema, dependency order, exact-revision approval, and native Dagu rejection. Live planner and GitHub issue/Project reconciliation await authorized access. |
 | 4 — Single-agent implementation | Pending | Cline CLI flags inspected. Headless completion, config/state separation, Windows cancellation, durable worktree lifecycle and authorized provider need acceptance. |
@@ -19,7 +19,9 @@ Specification: [Software Factory Architecture and Implementation Specification](
 - Gateway base `4d6cda4d576075ac5637b04da597316a3e3b0987`. Files are `communication/factory-{config,gateway,protocol,transport}.mjs`, Gateway server wiring, existing monitor and dashboard extensions, and `test/factory-gateway.test.mjs`. The existing interactive startup remains the default. Factory mode uses the same client-facing OpenAI contract on its own loopback process.
 - `node --test --test-reporter=dot` passed **61/61** using isolated loopback listeners. Two authenticated clients with identical prompts and tools received independent responses and distinct Gateway tool IDs. Tests rejected foreign/replayed-in-one-history calls and cancellation, verified overload, queue and processing timeouts, client disconnect, stream usage, restart reset and observability privacy. An active request retained the slot through cancellation until the transport settled.
 - The OpenAI Chat Completions adapter was verified with injected HTTP/SSE responses, not a real account. It keeps a durable private checkpoint for an unconfirmed request and fails closed on restart until reconciled. One inference slot is the configured and exercised limit. No provider fallback or automatic retry.
-- Worker credentials and session profiles are fixed at process startup. Dynamic provisioning and live Cline compatibility remain future integration work. Revert to interactive startup by omitting factory transport configuration on the interactive instance. Do not point factory workers at the legacy browser transport.
+- Gateway `main` now supports administrator-issued, expiring worker sessions alongside optional startup profiles. Tests verify that a worker cannot provision or revoke another worker and that revocation and expiry retain in-flight capacity until safe release. The Cline adapter still needs to consume this lifecycle API. Revert to interactive startup by omitting factory transport configuration on the interactive instance. Do not point factory workers at the legacy browser transport.
+
+- On 2026-11-27, all local and fork branch tips were verified as ancestors of Gateway `main`. The serial `node --test --test-concurrency=1 --test-reporter=spec` suite passed **63/63** after adding temporary worker provisioning.
 
 ## Phase 2 and Phase 3 evidence
 
@@ -31,4 +33,18 @@ Specification: [Software Factory Architecture and Implementation Specification](
 
 ## Integration gates
 
-Live validation requires authorization for the backend and model, a protected credential, and an approved disposable GitHub repo and Project with a logged-in `gh` identity. Keep the heavy-worker gate in place until the Windows host has sufficient headroom. The next slice is to verify an isolated Cline worker against the supported Gateway and connect the native Dagu approval gate to an idempotent GitHub issue reconciliation adapter.
+Live unattended validation requires authorization for the chosen backend and model, any credentials required by that backend, and an approved disposable GitHub repo and Project with a logged-in `gh` identity. Keep the heavy-worker gate in place until the Windows host has sufficient headroom. The next slice is to verify an isolated Cline worker against the supported Gateway and connect the native Dagu approval gate to an idempotent GitHub issue reconciliation adapter.
+
+## Unified Gateway revision — 2026-11-27
+
+The [architecture revision](docs/Gateway_Architecture_Revision.md) supersedes the earlier separate factory transport design. The default interactive browser now shares the same authenticated registry, bounded queue, request ownership, deadlines, cancellation and tool validation with optional programmatic adapters. The shared Gateway can run without an upstream API credential. Two independent interactive clients are supported with separate local keys and an updated extension.
+
+The Factory CLI consumes the versioned capabilities endpoint. The Windows smoke DAG verifies its mock credential through Dagu's secret environment provider. The readiness contract tests exercise an interactive connection, missing credentials, an unverified adapter, and a simulated verified response from an unfamiliar adapter ID. Simulated results establish the readiness decision logic only. Live Cline/Continue and authorized provider tests remain separate.
+
+The next factory execution phase can use an authorized local or hosted backend that implements the Gateway contract. The existing GitHub authorization and measured resource gates for external mutations and concurrent worker runs still apply.
+
+### Regression results
+
+- Gateway baseline at `037aada` passed **63/63**. The unified implementation passed **69/69** with `node --test --test-concurrency=1 --test-reporter=spec`. The new checks cover scoped browser routing, foreign tool-call rejection, stale extension scripts, clean composer guards and attachment submission.
+- The Windows .NET build completed with zero warnings and errors. The authenticated Dagu smoke and `Test-GatewayReadiness.ps1` passed. The mock, interactive and unverified states did not qualify for live unattended execution.
+- Live provider and signed-in Cline/Continue verification remain open. No provider credential was configured for these tests.
