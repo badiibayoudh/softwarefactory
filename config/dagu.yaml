@@ -1,0 +1,11 @@
+host: 127.0.0.1
+port: 18791
+auth:
+  mode: builtin
+coordinator:
+  enabled: false
+queues:
+  enabled: true
+  config:
+    - name: factory-local
+      max_concurrency: 1

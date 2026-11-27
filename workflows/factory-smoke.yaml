@@ -1,0 +1,16 @@
+description: Verify installed tools and the isolated Gateway transport
+queue: factory-local
+dotenv: []
+env:
+  FACTORY_CLI_DLL: ${FACTORY_CLI_DLL}
+  FACTORY_GATEWAY_URL: ${FACTORY_GATEWAY_URL}
+timeout_sec: 45
+max_active_steps: 1
+steps:
+  - id: doctor
+    run: dotnet "${env.FACTORY_CLI_DLL}" doctor
+    timeout_sec: 30
+  - id: transport
+    depends: [doctor]
+    run: dotnet "${env.FACTORY_CLI_DLL}" gateway check
+    timeout_sec: 10

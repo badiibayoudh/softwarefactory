@@ -1,0 +1,34 @@
+# Software Factory implementation roadmap
+
+Specification: [Software Factory Architecture and Implementation Specification](docs/Software_Factory_Architecture_and_Implementation_Specification.md). The factory and Gateway are separate repositories.
+
+| Phase | Status | Evidence |
+|---|---|---|
+| 0 — Discovery | Verified | [Baseline](docs/BASELINE.md), 55 Gateway tests passed. Existing HTTP multiplexing is verified and legacy browser transcript matching has no authenticated owner. |
+| 1 — Gateway foundation | Verified with mock transport and injected provider responses | `codex/factory-gateway-foundation`, 61/61 Gateway tests, including all 55 baseline tests. See verification below. |
+| 2 — Local tools and Dagu | Local infrastructure verified | `codex/software-factory`, .NET build with zero warnings/errors, real Windows Dagu workflow, loopback authentication check and resource preflight. |
+| 3 — Planning and GitHub | Local plan and approval verified | Strict schema, dependency order, exact-revision approval, and native Dagu rejection. Live planner and GitHub issue/Project reconciliation await authorized access. |
+| 4 — Single-agent implementation | Pending | Cline CLI flags inspected. Headless completion, config/state separation, Windows cancellation, durable worktree lifecycle and authorized provider need acceptance. |
+| 5 — Quality gates and PR | Pending | Exact-commit validation, independent review, hosted CI, draft PR evidence and approval to merge. |
+| 6 — Two-agent execution | Pending | Two independent runs, resource leases and measured peaks. One upstream inference slot already covered by HTTP fixtures. |
+| 7 — Troubleshooting | Partial | Gateway events include role, opaque run/session tags, tool IDs and queue/provider timing. Factory cross-layer diagnostic export and recovery runbook remain pending. |
+| 8 — Expansion | Deferred | Project templates, schedules and release workflows follow the verified MVP. |
+
+## Phase 1 evidence and decisions
+
+- Gateway base `4d6cda4d576075ac5637b04da597316a3e3b0987`. Files are `communication/factory-{config,gateway,protocol,transport}.mjs`, Gateway server wiring, existing monitor and dashboard extensions, and `test/factory-gateway.test.mjs`. The existing interactive startup remains the default. Factory mode uses the same client-facing OpenAI contract on its own loopback process.
+- `node --test --test-reporter=dot` passed **61/61** using isolated loopback listeners. Two authenticated clients with identical prompts and tools received independent responses and distinct Gateway tool IDs. Tests rejected foreign/replayed-in-one-history calls and cancellation, verified overload, queue and processing timeouts, client disconnect, stream usage, restart reset and observability privacy. An active request retained the slot through cancellation until the transport settled.
+- The OpenAI Chat Completions adapter was verified with injected HTTP/SSE responses, not a real account. It keeps a durable private checkpoint for an unconfirmed request and fails closed on restart until reconciled. One inference slot is the configured and exercised limit. No provider fallback or automatic retry.
+- Worker credentials and session profiles are fixed at process startup. Dynamic provisioning and live Cline compatibility remain future integration work. Revert to interactive startup by omitting factory transport configuration on the interactive instance. Do not point factory workers at the legacy browser transport.
+
+## Phase 2 and Phase 3 evidence
+
+- Installed Node 24.22.3, npm 11.19.1, Git 2.56.1.windows.1, .NET SDKs 10.0.404 and 11.0.100, and PowerShell 7.6.9 were observed. Pinned local tools verified at Dagu **2.27.0**, GitHub CLI **2.106.0**, and Cline CLI **3.0.76**. Dagu and gh official archive SHA-256 digests were verified. No service or global PATH change.
+- `dotnet build src/Factory.Cli -c Release --nologo` succeeded with zero warnings/errors. `scripts/Test-Factory.ps1` validated and ran the genuine Dagu workflow against the mock Gateway. Both steps succeeded. Its negative check rejected a non-loopback URL. Dagu's environment allowlist was necessary for Windows command resolution.
+- A temporary Dagu server bound to **127.0.0.1** only and returned **401** for an unauthenticated workflows request. `scripts/Test-Plan.ps1` passed local plan checks and observed the native Dagu waiting state. `scripts/Test-Approval.ps1` passed authenticated approval/resume, rejection and edited-revision rejection using an isolated local server.
+- `factory resources check` sampled **2,198 MiB available physical RAM**, **17,968 MiB commit headroom**, and **34,380 MiB system commit peak**. It returned `memory_deferred` against the configured **4,096 MiB** floor. This sample is not a worker peak benchmark. Headless agent and two-worker runs were deferred.
+- Cline `--help` and `auth --help` advertise NDJSON, timeouts, config and data directories, and a custom compatible base URL. Headless state isolation and cancellation behavior remain unverified. `gh auth status --hostname github.com` exited 1. No external changes or real model API calls were made.
+
+## Integration gates
+
+Live validation requires authorization for the backend and model, a protected credential, and an approved disposable GitHub repo and Project with a logged-in `gh` identity. Keep the heavy-worker gate in place until the Windows host has sufficient headroom. The next slice is to verify an isolated Cline worker against the supported Gateway and connect the native Dagu approval gate to an idempotent GitHub issue reconciliation adapter.

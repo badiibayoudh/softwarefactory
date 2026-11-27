@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "planId": "example-change",
+  "repository": "owner/example",
+  "baseCommit": "0000000000000000000000000000000000000000",
+  "objective": "Add a deterministic smoke test.",
+  "items": [
+    {
+      "key": "smoke-test",
+      "title": "Add a regression test",
+      "scope": [
+        "One behavior in the local test runner"
+      ],
+      "acceptanceCriteria": [
+        "The current test suite passes",
+        "The regression test fails when the behavior is removed"
+      ],
+      "dependencies": [],
+      "validationProfile": "nodejs",
+      "resourceClasses": [
+        "local-build"
+      ],
+      "risk": "low"
+    }
+  ]
+}

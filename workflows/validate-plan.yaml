@@ -1,0 +1,25 @@
+description: Validate a local draft plan and check the exact revision after human approval
+queue: factory-local
+dotenv: []
+env:
+  FACTORY_CLI_DLL: ${FACTORY_CLI_DLL}
+  FACTORY_PLAN_PATH: ${FACTORY_PLAN_PATH}
+  FACTORY_PROJECT_PROFILE: ${FACTORY_PROJECT_PROFILE}
+max_active_steps: 1
+steps:
+  - id: validate
+    run: dotnet "${env.FACTORY_CLI_DLL}" plan validate
+    timeout_sec: 20
+    outputs:
+      - name: sha256
+    approval:
+      prompt: Review the original plan file. To validate approval for this revision, enter the SHA-256 from the step output.
+      input: [APPROVED_PLAN_SHA256]
+      required: [APPROVED_PLAN_SHA256]
+  - id: check_revision
+    depends: [validate]
+    env:
+      VALIDATED_PLAN_SHA256: ${steps.validate.outputs.sha256}
+    run: dotnet "${env.FACTORY_CLI_DLL}" plan verify-approval
+    timeout_sec: 20
+
