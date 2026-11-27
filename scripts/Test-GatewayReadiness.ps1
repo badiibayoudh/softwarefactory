@@ -20,20 +20,25 @@ try {
     if (!$port) { throw 'The capability fixture did not start.' }
     $env:FACTORY_GATEWAY_URL = "http://127.0.0.1:$port/v1"
     $cases = @(
-        @{Token='fixture-interactive'; Code='interactive_only'; Exit=20; State='connected'; Ready=$false},
+        @{Token='fixture-interactive'; Code='interactive_only'; Exit=20; State='connected'; Requests=$true; Ready=$false},
+        @{Token='fixture-interactive'; Flag='--interactive'; Code='interactive_ready'; Exit=0; State='connected'; Requests=$true; Ready=$false},
+        @{Token='fixture-live'; Flag='--interactive'; Code='interactive_unsupported'; Exit=20; State='verified'; Requests=$true; Ready=$true},
         @{Token='fixture-unverified'; Code='backend_not_verified'; Exit=20; State='unverified'; Ready=$false},
         @{Token='fixture-other'; Code='credential_unverified'; Exit=20; State='unverified'; Ready=$false},
-        @{Token='fixture-live'; Code='programmatic_ready'; Exit=0; State='verified'; Ready=$true}
+        @{Token='fixture-live'; Code='programmatic_ready'; Exit=0; State='verified'; Requests=$true; Ready=$true}
     )
     foreach ($case in $cases) {
         $env:FACTORY_GATEWAY_TOKEN = $case.Token
-        $result = dotnet $factory gateway check | ConvertFrom-Json
+        $arguments = @('gateway','check')
+        if ($case.Flag) { $arguments += $case.Flag }
+        $result = dotnet $factory @arguments | ConvertFrom-Json
         if ($LASTEXITCODE -ne $case.Exit -or $result.gateway.code -ne $case.Code -or !$result.gateway.connected -or
-            $result.gateway.programmaticExecutionReady -ne $case.Ready -or $result.gateway.transport.availability.state -ne $case.State) {
+            $result.gateway.programmaticRequestReady -ne [bool]$case.Requests -or
+            $result.gateway.unattendedExecutionReady -ne $case.Ready -or $result.gateway.transport.availability.state -ne $case.State) {
             throw "Unexpected readiness for the $($case.Code) fixture."
         }
     }
-    'Capability contract passed for interactive, unverified, bad credential, and a verified adapter with an unfamiliar ID. All responses were simulated.'
+    'Capability contract passed for explicit interactive checks, unattended checks, authentication, and an unfamiliar adapter ID. All responses were simulated.'
 } finally {
     $env:FACTORY_GATEWAY_URL = $originalUrl
     $env:FACTORY_GATEWAY_TOKEN = $originalToken

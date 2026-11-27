@@ -9,13 +9,13 @@ try
 {
     switch (args)
     {
-        case ["doctor"] or ["doctor", "--allow-test-backend"]:
+        case ["doctor"] or ["doctor", "--allow-test-backend" or "--interactive"]:
             var checks = await Doctor.CheckAsync(settings, cancellation.Token);
-            var connection = await GatewayHealth.CheckAsync(settings.Gateway, args.Length == 2, cancellation.Token);
+            var connection = await GatewayHealth.CheckAsync(settings.Gateway, CheckMode(args.Last()), cancellation.Token);
             Write(new { schemaVersion = 1, checks, gateway = connection });
             return checks.All(check => check.Ready) && connection.Ready ? 0 : 20;
-        case ["gateway", "check"] or ["gateway", "check", "--allow-test-backend"]:
-            var gateway = await GatewayHealth.CheckAsync(settings.Gateway, args.Length == 3, cancellation.Token);
+        case ["gateway", "check"] or ["gateway", "check", "--allow-test-backend" or "--interactive"]:
+            var gateway = await GatewayHealth.CheckAsync(settings.Gateway, CheckMode(args.Last()), cancellation.Token);
             Write(new { schemaVersion = 1, gateway });
             return gateway.Ready ? 0 : 20;
         case ["plan", "validate" or "verify-approval"]:
@@ -53,5 +53,12 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or A
     Write(new { schemaVersion = 1, code = "local_preflight_failed", message = "Check the configured local tools, directories, and permissions." });
     return 20;
 }
+
+static GatewayCheckMode CheckMode(string option) => option switch
+{
+    "--interactive" => GatewayCheckMode.Interactive,
+    "--allow-test-backend" => GatewayCheckMode.Simulation,
+    _ => GatewayCheckMode.Unattended
+};
 
 static void Write<T>(T value) => Console.WriteLine(JsonSerializer.Serialize(value, JsonSerializerOptions.Web));

@@ -48,3 +48,7 @@ The next factory execution phase can use an authorized local or hosted backend t
 - Gateway baseline at `037aada` passed **63/63**. The unified implementation passed **69/69** with `node --test --test-concurrency=1 --test-reporter=spec`. The new checks cover scoped browser routing, foreign tool-call rejection, stale extension scripts, clean composer guards and attachment submission.
 - The Windows .NET build completed with zero warnings and errors. The authenticated Dagu smoke and `Test-GatewayReadiness.ps1` passed. The mock, interactive and unverified states did not qualify for live unattended execution.
 - Live provider and signed-in Cline/Continue verification remain open. No provider credential was configured for these tests.
+
+### Browser HTTP capability
+
+Browser capability discovery now exposes programmatic HTTP access, caller-specific request readiness and a separate unattended readiness gate. The Factory CLI supports explicit interactive checks. All 69 Gateway tests passed. Factory build, authenticated Dagu smoke and readiness contract fixtures passed. The browser path was exercised through the local extension fixture.

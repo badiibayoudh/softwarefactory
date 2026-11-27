@@ -9,3 +9,7 @@ This revision supersedes the Gateway transport and readiness sections of the ori
 - Live task execution and actual provider tests continue to require authorization for the chosen backend. GitHub issue and PR mutations remain subject to project authorization and human approval.
 
 The Gateway repository contains the adapter contract, configuration and interactive session setup in `doc/Unified_Gateway_Architecture.md` and `README.md`. The factory verification entry points are `Test-Factory.ps1` and `Test-GatewayReadiness.ps1`.
+
+## Interactive HTTP experiments
+
+Browser transport advertises `programmatic: true` because an operator-started script can call the public HTTP API through the signed-in browser. `transport.requestReady` reflects the supplied credential and current connection. Use `factory gateway check --interactive` or `factory doctor --interactive` to check an authenticated scoped browser session explicitly. It reports HTTP readiness separately from unattended execution readiness. Default Factory and Dagu readiness checks keep the unattended gate.

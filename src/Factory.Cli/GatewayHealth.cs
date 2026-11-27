@@ -10,11 +10,16 @@ internal sealed record GatewayAuthentication(bool Configured, bool Required, boo
 }
 internal sealed record GatewayClients(bool MultiClient, int MaxSessions, string SessionIsolation, bool ScopedAvailable, bool LegacyAvailable);
 internal sealed record BackendAvailability(string State, DateTimeOffset? ObservedAt = null);
-internal sealed record TransportCapabilities(bool Programmatic, bool Simulated, bool Streaming, bool ToolCalls, string Cancellation, int Concurrency, string ContextLimit);
-internal sealed record GatewayTransport(string Id, TransportCapabilities Capabilities, BackendAvailability Availability, bool ProgrammaticReady);
+internal sealed record TransportCapabilities(bool Programmatic, bool Interactive, bool Unattended, bool Simulated, bool Streaming, bool ToolCalls, string Cancellation, int Concurrency, string ContextLimit);
+internal sealed record GatewayTransport(string Id, TransportCapabilities Capabilities, BackendAvailability Availability, bool RequestReady, bool UnattendedReady);
 internal sealed record GatewayProbe(string Name, bool Ready, string Code, bool Connected,
     GatewayAuthentication? Authentication = null, GatewayClients? Clients = null, GatewayTransport? Transport = null,
-    bool ProgrammaticExecutionReady = false);
+    bool ProgrammaticRequestReady = false, bool ProgrammaticExecutionReady = false)
+{
+    public bool UnattendedExecutionReady => ProgrammaticExecutionReady;
+}
+
+internal enum GatewayCheckMode { Unattended, Simulation, Interactive }
 
 internal static class GatewayHealth
 {
@@ -27,7 +32,7 @@ internal static class GatewayHealth
         MaxDepth = 12
     };
 
-    public static async Task<GatewayProbe> CheckAsync(string baseUrl, bool allowTestBackend, CancellationToken cancellation)
+    public static async Task<GatewayProbe> CheckAsync(string baseUrl, GatewayCheckMode mode, CancellationToken cancellation)
     {
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var endpoint) || endpoint.Scheme != Uri.UriSchemeHttp ||
             endpoint.Host is not ("localhost" or "127.0.0.1" or "[::1]") || endpoint.AbsolutePath.TrimEnd('/') != "/v1" ||
@@ -58,17 +63,28 @@ internal static class GatewayHealth
                 return new("gateway", false, "invalid_capabilities", true);
 
             var (authentication, clients, backend) = (manifest.Authentication, manifest.Clients, manifest.Transport);
+            var features = backend.Capabilities;
             var isolated = clients.MultiClient && clients.ScopedAvailable && clients.SessionIsolation == "scoped";
-            var programmatic = isolated && authentication.Ready && backend.Capabilities.Programmatic && !backend.Capabilities.Simulated &&
-                backend.ProgrammaticReady && backend.Availability.State == "verified";
-            var simulation = allowTestBackend && isolated && authentication.Ready &&
-                backend.Capabilities.Simulated && backend.Availability.State == "simulated";
-            var code = programmatic ? "programmatic_ready" : simulation ? "simulation_ready" :
-                backend.Capabilities.Simulated ? allowTestBackend && !authentication.Ready ? "credential_unverified" : "simulation_only" :
-                !backend.Capabilities.Programmatic ? "interactive_only" :
-                !isolated ? "scoped_clients_unavailable" :
-                !authentication.Ready ? "credential_unverified" : "backend_not_verified";
-            return new("gateway", programmatic || simulation, code, true, authentication, clients, backend, programmatic);
+            var requests = isolated && authentication.Ready && features.Programmatic && backend.RequestReady;
+            var unattended = requests && features.Unattended && !features.Simulated &&
+                backend.UnattendedReady && backend.Availability.State == "verified";
+            var interactive = requests && features.Interactive && backend.Availability.State == "connected";
+            var simulation = requests && features.Simulated && backend.Availability.State == "simulated";
+            var code = mode switch
+            {
+                GatewayCheckMode.Interactive when interactive => "interactive_ready",
+                GatewayCheckMode.Interactive when !features.Interactive => "interactive_unsupported",
+                GatewayCheckMode.Simulation when simulation => "simulation_ready",
+                _ when unattended => "programmatic_ready",
+                _ when features.Interactive && mode != GatewayCheckMode.Interactive => "interactive_only",
+                _ when features.Simulated && mode != GatewayCheckMode.Simulation => "simulation_only",
+                _ when !authentication.Ready => "credential_unverified",
+                _ when !isolated => "scoped_clients_unavailable",
+                _ when !backend.RequestReady && backend.Availability.State is "connected" or "simulated" or "verified" => "worker_credential_required",
+                _ => "backend_not_verified"
+            };
+            var ready = mode == GatewayCheckMode.Interactive ? interactive : unattended || (mode == GatewayCheckMode.Simulation && simulation);
+            return new("gateway", ready, code, true, authentication, clients, backend, requests, unattended);
         }
         catch (HttpRequestException)
         {
