@@ -22,6 +22,16 @@ internal sealed class Delivery(LocalSettings settings, GitWorkspace git, bool fi
         return issue;
     }
 
+    public async Task CheckIssueClosureTarget(string repository, string targetBranch)
+    {
+        var defaultBranch = fixture
+            ? Env.Get("FACTORY_TEST_DEFAULT_BRANCH") ?? "main"
+            : await Gh("repo", "view", repository, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name");
+        if (!string.Equals(targetBranch, defaultBranch, StringComparison.Ordinal))
+            throw new PlanException("issue_closure_requires_default_branch",
+                "GitHub closes linked issues on merge into the default branch. Select a reference-only publication for another target.");
+    }
+
     public async Task<PullRequest> Publish(WorkflowState run, string candidate, string bodyPath)
     {
         var handoff = run.Handoff!;
@@ -76,11 +86,14 @@ internal sealed class Delivery(LocalSettings settings, GitWorkspace git, bool fi
     public async Task UpdateIssue(WorkflowState run)
     {
         var marker = $"<!-- factory-run:{run.Id} -->";
+        var issueStatus = run.Review?.CloseIssueOnMerge == true
+            ? "The PR is set to close this issue when merged into the default branch."
+            : "This PR references the issue for follow-up.";
         if (fixture)
         {
             if (Env.Get("FACTORY_TEST_ISSUE_UPDATE_FAIL") == "1")
                 throw new PlanException("github_unavailable", "Fixture interrupted the issue update after the PR was saved.");
-            var note = $"issue {run.Id} {run.PullRequest!.Number}";
+            var note = $"issue {run.Id} {run.PullRequest!.Number} {issueStatus}";
             var path = Env.Require("FACTORY_TEST_REMOTE_LOG");
             if (!File.ReadAllLines(path).Contains(note)) File.AppendAllText(path, note + "\n");
             return;
@@ -89,7 +102,7 @@ internal sealed class Delivery(LocalSettings settings, GitWorkspace git, bool fi
         var found = await Gh("api", "--paginate", endpoint, "--jq", $".[] | select(.body | contains({JsonSerializer.Serialize(marker)})) | .id");
         if (found.Length != 0) return;
         await Gh("issue", "comment", run.Issue.Number.ToString(), "--repo", run.Profile.Repository, "--body",
-            $"{marker}\nFactory validation passed for the approved candidate. Draft pull request: {run.PullRequest!.Url}");
+            $"{marker}\nFactory validation passed for the approved candidate. Pull request: {run.PullRequest!.Url}\n\n{issueStatus}");
     }
 
     private async Task<PullRequest?> FindPullRequest(string repository, string owner, string target, string branch)

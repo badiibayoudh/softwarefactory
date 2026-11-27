@@ -63,9 +63,9 @@ try {
             continue
         }
         if ($scenario -eq 'edited') { Add-Content -LiteralPath $plan -Value ' ' }
-        $digest=(Get-FileHash -LiteralPath $plan -Algorithm SHA256).Hash.ToLowerInvariant()
+
         $null=Invoke-RestMethod -Uri "$step/approve" -Method Post -Headers $header -ContentType 'application/json' `
-            -Body (@{inputs=@{APPROVED_PLAN_SHA256=$digest}}|ConvertTo-Json -Compress) -TimeoutSec 5
+            -Body (@{inputs=@{FACTORY_PLAN_REVIEW_NOTE='Reviewed the saved plan'}}|ConvertTo-Json -Compress) -TimeoutSec 5
         if ($scenario -eq 'approve') { Wait-Status $run 'Succeeded' } else { Wait-Status $run 'Failed' }
     }
     'Authenticated Dagu approval, rejection and edited revision checks passed.'

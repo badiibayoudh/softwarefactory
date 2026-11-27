@@ -41,7 +41,7 @@ internal sealed class IdeWorker(bool fixture) : IWorker
         text.AppendLine($"Repository: {run.Profile.Repository} · branch: {handoff.Branch} · base: {run.Profile.BaseCommit}");
         text.AppendLine($"Approved plan SHA-256: {run.PlanDigest}");
         text.AppendLine($"Use the configured OpenAI-compatible Gateway at {gateway} with model {run.Profile.GatewayModel}.");
-        text.AppendLine("Work only in the assigned workspace. Stop and ask before changing scope. Leave publication to the Factory approval workflow.");
+        text.AppendLine("Work only in the assigned workspace. Stop and ask before changing scope. Leave publication and issue closure to the Factory approval workflow. Keep automatic GitHub issue-closing keywords out of commit messages.");
         text.AppendLine().AppendLine("## Approved objective").AppendLine(plan.Objective);
         foreach (var item in plan.Items)
         {
@@ -59,7 +59,7 @@ internal sealed class IdeWorker(bool fixture) : IWorker
         if (!string.IsNullOrWhiteSpace(feedback))
             text.AppendLine().AppendLine("## Correction feedback").AppendLine(feedback);
         text.AppendLine().AppendLine("## Deliverables");
-        text.AppendLine("Report the changes, acceptance evidence, tests and remaining issues. Ask the operator to review and record the exact candidate commit.");
+        text.AppendLine("Report the changes, acceptance evidence, tests and remaining issues. Ask the operator to review the changes and commit them before submitting the outcome.");
         return text.ToString();
     }
 

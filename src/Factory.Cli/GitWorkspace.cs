@@ -70,17 +70,18 @@ internal sealed class GitWorkspace(bool fixture, CancellationToken cancellation)
             throw new PlanException("workspace_mismatch", "Restore the assigned Factory worktree and branch before resuming.");
     }
 
-    public async Task Candidate(WorkflowState run, string candidate)
+    public async Task<string> Candidate(WorkflowState run, string? candidate)
     {
         var handoff = run.Handoff!;
         await CheckWorkspace(run, handoff.Workspace, handoff.Branch);
         var head = await Require(handoff.Workspace, "rev-parse", "--verify", "HEAD");
         var dirty = await Require(handoff.Workspace, "status", "--porcelain=v1", "--untracked-files=all");
-        if (head != candidate || dirty.Length != 0)
-            throw new PlanException("candidate_changed", "Commit the reviewed changes and supply the exact clean worktree HEAD.");
-        if (candidate == run.Profile.BaseCommit ||
-            (await Git(handoff.Workspace, "merge-base", "--is-ancestor", run.Profile.BaseCommit, candidate)).ExitCode != 0)
+        if (!Env.IsSha(head) || (candidate is not null && head != candidate) || dirty.Length != 0)
+            throw new PlanException("candidate_changed", "Commit the reviewed changes and keep the assigned worktree clean.");
+        if (head == run.Profile.BaseCommit ||
+            (await Git(handoff.Workspace, "merge-base", "--is-ancestor", run.Profile.BaseCommit, head)).ExitCode != 0)
             throw new PlanException("candidate_base_mismatch", "The candidate must add work descended from the approved base commit.");
+        return head;
     }
 
     private static bool SamePath(string x, string y) => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(x)),

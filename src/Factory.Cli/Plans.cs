@@ -37,6 +37,16 @@ internal static partial class Plans
     [GeneratedRegex(@"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")]
     private static partial Regex GitSha();
 
+    public static bool Approved(string digest, string? expectedRunId = null)
+    {
+        if (Env.Get("FACTORY_DAGU_PLAN_SHA256") is { } reviewed)
+            return reviewed == digest && Env.Get("DAG_RUN_ID") is { } runId &&
+                (expectedRunId is null || runId == expectedRunId) && Env.Notes(Env.Get("FACTORY_PLAN_REVIEW_NOTE")).Length > 0;
+
+        return string.Equals(digest, Env.Get("APPROVED_PLAN_SHA256"), StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(digest, Env.Get("VALIDATED_PLAN_SHA256"), StringComparison.OrdinalIgnoreCase);
+    }
+
     public static PlanCheck Check(string planPath, string profilePath)
     {
         var (profile, _) = Read<ProjectProfile>(profilePath, 16 * 1024);

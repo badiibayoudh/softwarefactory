@@ -9,7 +9,7 @@ internal sealed record IssueSnapshot(int Number, string Title, string Body, stri
 internal sealed record Handoff(string Id, int Attempt, string Workspace, string Branch, string PromptPath);
 internal sealed record WorkerOutcome(string HandoffId, string Result, string? Candidate, string Notes);
 internal sealed record GateEvidence(string Id, int ExitCode, bool Passed, bool Truncated, long DurationMs, string Log, string Sha256);
-internal sealed record Review(string EvidenceDigest, string Notes);
+internal sealed record Review(string EvidenceDigest, string Notes, bool CloseIssueOnMerge = false);
 internal sealed record PullRequest(int Number, string Url);
 internal sealed record Transition(string Stage, DateTimeOffset At);
 internal sealed record WorkflowState(string Id, string DaguRunId, string Stage, IssueSnapshot Issue, ProjectProfile Profile,

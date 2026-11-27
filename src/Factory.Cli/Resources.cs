@@ -4,19 +4,17 @@ namespace Factory;
 internal static class Resources
 {
     private const ulong MiB = 1024 * 1024;
-    public const ulong MinimumHeadroomMiB = 4096;
 
     public static ResourceCheck Check()
     {
-        if (!OperatingSystem.IsWindows()) return new(false, "windows_sample_unavailable", null, null, null, MinimumHeadroomMiB);
+        if (!OperatingSystem.IsWindows()) return new(false, "windows_sample_unavailable", null, null, null);
         var size = (uint)Marshal.SizeOf<PerformanceInformation>();
         if (!GetPerformanceInfo(out var snapshot, size) || snapshot.PageSize == 0 || snapshot.CommitLimit < snapshot.CommitTotal)
-            return new(false, "windows_sample_unavailable", null, null, null, MinimumHeadroomMiB);
+            return new(false, "windows_sample_unavailable", null, null, null);
         var physical = (ulong)snapshot.PhysicalAvailable * (ulong)snapshot.PageSize / MiB;
         var commit = (ulong)(snapshot.CommitLimit - snapshot.CommitTotal) * (ulong)snapshot.PageSize / MiB;
         var peak = (ulong)snapshot.CommitPeak * (ulong)snapshot.PageSize / MiB;
-        var ready = physical >= MinimumHeadroomMiB && commit >= MinimumHeadroomMiB;
-        return new(ready, ready ? "headroom_available" : "memory_deferred", physical, commit, peak, MinimumHeadroomMiB);
+        return new(true, "memory_sampled", physical, commit, peak);
     }
 
     [DllImport("psapi.dll", ExactSpelling = true)]
@@ -44,4 +42,4 @@ internal static class Resources
 }
 
 internal sealed record ResourceCheck(bool Ready, string Code, ulong? AvailablePhysicalMiB, ulong? CommitHeadroomMiB,
-    ulong? SystemCommitPeakMiB, ulong MinimumHeadroomMiB);
+    ulong? SystemCommitPeakMiB);

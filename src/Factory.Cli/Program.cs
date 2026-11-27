@@ -34,8 +34,7 @@ try
         {
             var plan = Plans.Check(Env.Require("FACTORY_PLAN_PATH"), Env.Require("FACTORY_PROJECT_PROFILE"));
             var verify = args[1] == "verify-approval";
-            if (verify && (!string.Equals(plan.Sha256, Env.Get("APPROVED_PLAN_SHA256"), StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(plan.Sha256, Env.Get("VALIDATED_PLAN_SHA256"), StringComparison.OrdinalIgnoreCase)))
+            if (verify && !Plans.Approved(plan.Sha256))
                 throw new PlanException("approval_mismatch", "Revalidate and approve the exact plan revision before continuing.");
             if (!verify) Env.Output("sha256", plan.Sha256);
             Write(new { schemaVersion = 1, code = verify ? "approved_revision_verified" : "valid_plan", plan });

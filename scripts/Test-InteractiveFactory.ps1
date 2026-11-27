@@ -147,9 +147,6 @@ try {
         if (!$prompt.Contains($part,[StringComparison]::OrdinalIgnoreCase)) { throw "Prompt is missing $part" }
     }
     if ((Get-Content -LiteralPath $dirty -Raw).Trim() -ne 'preserve me') { throw 'The source working tree changed.' }
-    $env:FACTORY_TEST_LOW_MEMORY = '1'
-    $null = Invoke-Factory start 'first' 'memory_deferred'
-    $env:FACTORY_TEST_LOW_MEMORY = $null
     $null = Invoke-Factory start 'first'
     $null = Invoke-Factory plan 'other'
     $second = Invoke-Factory prepare 'other'
@@ -176,16 +173,29 @@ try {
     }
     $null = Invoke-Factory start 'first'
     $candidate = Commit-Candidate $workspace 'process.exitCode = 0'
-    $null = Submit-Outcome 'first' $corrected.handoff.id 'completed' $candidate
+    $captured = Submit-Outcome 'first' $corrected.handoff.id 'completed' ''
+    if ($captured.outcome.candidate -ne $candidate) { throw 'Factory did not capture the clean worktree candidate.' }
     $success = Invoke-Factory validate 'first'
     if ($success.stage -ne 'waiting_for_final_approval') { throw 'Successful checks did not wait for final review.' }
     $env:FACTORY_CORRECTION = '1'
     $null = Invoke-Factory prepare 'first' 'correction_limit'
     $env:FACTORY_CORRECTION = $null
     $null = Invoke-Factory publish 'first' 'final_approval_mismatch'
-    $env:APPROVED_EVIDENCE_SHA256 = $success.evidenceDigest
+    $env:FACTORY_DAGU_EVIDENCE_SHA256 = $success.evidenceDigest
+    $env:DAG_RUN_ID = 'unrelated'
     $env:FACTORY_REVIEW_NOTES = 'Reviewed acceptance evidence'
-    $env:FACTORY_PUBLISH_APPROVED = 'true'
+    $env:FACTORY_DAGU_PUBLICATION_DECISION = 'publish'
+    $null = Invoke-Factory publish 'first' 'final_approval_mismatch'
+    $env:DAG_RUN_ID = 'first'
+    $env:FACTORY_DAGU_PUBLICATION_DECISION = $null
+    $null = Invoke-Factory publish 'first' 'final_approval_mismatch'
+    $env:FACTORY_DAGU_PUBLICATION_DECISION = 'publish'
+    $env:FACTORY_DAGU_PUBLICATION_DECISION = 'publish_and_close'
+    $env:FACTORY_TEST_DEFAULT_BRANCH = 'release'
+    $null = Invoke-Factory publish 'first' 'issue_closure_requires_default_branch'
+    if (Test-Path -LiteralPath $env:FACTORY_TEST_REMOTE_LOG) { throw 'The invalid closure target caused a remote side effect.' }
+    $env:FACTORY_TEST_DEFAULT_BRANCH = $null
+    $env:FACTORY_DAGU_PUBLICATION_DECISION = 'publish'
     $dirtyCandidate = Join-Path $workspace 'uncommitted.txt'
     Set-Content -LiteralPath $dirtyCandidate 'invalid'
     $null = Invoke-Factory publish 'first' 'candidate_changed'
@@ -202,11 +212,19 @@ try {
     if ($interrupted.stage -ne 'creating_pull_request' -or $interrupted.pullRequest.number -ne 42) {
         throw 'The PR identity was lost when issue update failed.'
     }
+    $env:FACTORY_DAGU_PUBLICATION_DECISION = 'publish_and_close'
+    $null = Invoke-Factory publish 'first' 'final_approval_conflict'
+    $env:FACTORY_DAGU_PUBLICATION_DECISION = 'publish'
     $published = Invoke-Factory publish 'first'
     $null = Invoke-Factory publish 'first'
-    if ($published.stage -ne 'completed' -or @(Get-Content -LiteralPath $env:FACTORY_TEST_REMOTE_LOG).Count -ne 2) {
+    $referencePr = Join-Path (Split-Path -Parent $success.reviewPath) "approved-pr-$($success.evidenceDigest).md"
+    if ((Get-Content -LiteralPath $referencePr -Raw) -match '(?m)^Closes #') { throw 'A reference-only decision created a closing link.' }
+    if ($published.stage -ne 'completed' -or $published.closeIssueOnMerge -ne $false -or @(Get-Content -LiteralPath $env:FACTORY_TEST_REMOTE_LOG).Count -ne 2) {
         throw 'Publication replay duplicated a mock side effect.'
     }
+    $env:DAG_RUN_ID = $null
+    $env:FACTORY_DAGU_EVIDENCE_SHA256 = $null
+    $env:FACTORY_DAGU_PUBLICATION_DECISION = $null
     $null = Invoke-Factory start 'other'
     $cancelled = Submit-Outcome 'other' $second.handoff.id 'cancelled' ''
     if ($cancelled.stage -ne 'cancelled') { throw 'Cancellation was not saved.' }
@@ -259,31 +277,35 @@ try {
     Wait-Node 'plan'
     $plan.objective = 'Revised objective after fixture feedback'
     $plan | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $env:FACTORY_PLAN_PATH
-    $null = Invoke-Dagu "$dag/steps/plan/push-back" @{inputs=@{FEEDBACK='Use the revised fixture objective'}}
+    $null = Invoke-Dagu "$dag/steps/plan/push-back" @{inputs=@{FACTORY_PLAN_REVIEW_NOTE='Revise the plan';FEEDBACK='Use the revised fixture objective'}}
     $pending = Wait-Run $run 'waiting_for_plan_approval' 2
     Wait-Node 'plan'
-    $null = Invoke-Dagu "$dag/steps/plan/approve" @{inputs=@{APPROVED_PLAN_SHA256=$pending.planDigest}}
+    $null = Invoke-Dagu "$dag/steps/plan/approve" @{inputs=@{FACTORY_PLAN_REVIEW_NOTE='Reviewed the revised plan'}}
     $hand = Wait-Run $run 'waiting_for_ide_worker'
     Wait-Node 'worker_outcome'
     $null = Invoke-Factory start $run
     $sha = Commit-Candidate $hand.handoff.workspace 'process.exit(1)'
-    $null = Invoke-Dagu "$dag/human-tasks/worker_outcome/complete" @{outcome='completed';candidate=$sha;stopped=$true;notes='First attempt'}
+    $null = Invoke-Dagu "$dag/human-tasks/worker_outcome/complete" @{outcome='completed';stopped=$true;notes='First attempt'}
     $null = Wait-Run $run 'quality_gate_failed'
-    Wait-Node 'review'
-    $null = Invoke-Dagu "$dag/steps/review/push-back" @{inputs=@{FEEDBACK='Make the unit gate pass'}}
+    Wait-Node 'final_approval'
+    $null = Invoke-Dagu "$dag/human-tasks/final_approval/push-back" @{FEEDBACK='Make the unit gate pass'}
     $hand = Wait-Run $run 'waiting_for_ide_worker'
     if ($hand.handoff.attempt -ne 2) { throw 'The Dagu correction did not create a second handoff.' }
     Wait-Node 'worker_outcome'
     $null = Invoke-Factory start $run
     $sha = Commit-Candidate $hand.handoff.workspace 'process.exitCode = 0'
-    $null = Invoke-Dagu "$dag/human-tasks/worker_outcome/complete" @{outcome='completed';candidate=$sha;stopped=$true;notes='Fixed'}
+    $null = Invoke-Dagu "$dag/human-tasks/worker_outcome/complete" @{outcome='completed';stopped=$true;notes='Fixed'}
     $review = Wait-Run $run 'waiting_for_final_approval'
-    Wait-Node 'review'
-    $null = Invoke-Dagu "$dag/steps/review/approve" @{inputs=@{
-        APPROVED_EVIDENCE_SHA256=$review.evidenceDigest;FACTORY_REVIEW_NOTES='Reviewed corrected candidate';FACTORY_PUBLISH_APPROVED='true'
-    }}
+    if ($review.outcome.candidate -ne $sha) { throw 'The final review is bound to a different commit.' }
+    Wait-Node 'final_approval'
+    $null = Invoke-Dagu "$dag/human-tasks/final_approval/complete" @{decision='publish_and_close';notes='Reviewed corrected candidate resolving the issue'}
     $done = Wait-Run $run 'completed'
-    if ($done.pullRequest.number -ne 42) { throw 'The mock PR was not persisted.' }
+    if ($done.pullRequest.number -ne 42 -or !$done.closeIssueOnMerge) { throw 'The mock PR or issue closure choice was not persisted.' }
+    $closingPr = Join-Path (Split-Path -Parent $review.reviewPath) "approved-pr-$($review.evidenceDigest).md"
+    if ((Get-Content -LiteralPath $closingPr -Raw) -notmatch '\ACloses #7\r?\n') { throw 'The approved closing link is missing from the PR body.' }
+    if (!(Select-String -LiteralPath $env:FACTORY_TEST_REMOTE_LOG -SimpleMatch 'The PR is set to close this issue when merged into the default branch.' -Quiet)) {
+        throw 'The issue comment did not record the approved merge behavior.'
+    }
     $rejected = (Invoke-Dagu '/dags/interactive-ide/start' @{}).dagRunId
     $run = $rejected
     $dag = "/dag-runs/interactive-ide/$rejected"

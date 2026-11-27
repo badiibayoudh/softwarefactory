@@ -97,9 +97,8 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         var id = run.Id;
         var planPath = PlanPath(run);
         var planDigest = Plans.Check(planPath, ProfilePath(id)).Sha256;
-        if (planDigest != run.PlanDigest || (!run.PlanApproved && (Env.Get("APPROVED_PLAN_SHA256") != planDigest ||
-            Env.Get("VALIDATED_PLAN_SHA256") != planDigest)))
-            throw new PlanException("approval_mismatch", "Approve the original exact plan SHA-256 first.");
+        if (planDigest != run.PlanDigest || (!run.PlanApproved && !Plans.Approved(planDigest, run.DaguRunId)))
+            throw new PlanException("approval_mismatch", "Approve the exact saved plan revision before preparing the worktree.");
 
         if (run.Stage is Waiting or Working) return HandoffOutput(run);
         var correcting = run.Stage is "quality_gate_failed" or "waiting_for_correction" or Reviewing or "blocked";
@@ -109,7 +108,7 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
                 throw new PlanException("correction_not_requested", "Use Dagu Request changes to authorize a correction on this run.");
             if (run.Handoff!.Attempt > run.Profile.Validation!.MaxCorrections)
                 throw new PlanException("correction_limit", "The correction budget is exhausted. Start a new approved run.");
-            if (Env.Get("FACTORY_SCOPE_CHANGED") == "1")
+            if (Env.Get("FACTORY_SCOPE_CHANGED") is "1" or "true")
                 throw new PlanException("scope_changed", "Start a new run and approve the revised scope before continuing.");
         }
         else RequireStage(run, "waiting_for_plan_approval", "preparing_workspace");
@@ -153,7 +152,6 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         RequireStage(run, Waiting);
         if (store.List().Any(other => other.Id != run.Id && other.Stage is Working or "validating"))
             throw new PlanException("worker_slot_in_use", "An existing run owns the coding or validation slot. Confirm it stopped first.");
-        RequireResources();
         if (!fixture)
         {
             var ide = worker.Check();
@@ -184,13 +182,13 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         };
         if (Env.Get("FACTORY_WORKER_STOPPED") != "true")
             throw new PlanException("worker_still_running", "Stop or pause Cline and explicitly confirm the worker is no longer running.");
-        if ((result == "completed" && !Env.IsSha(candidate)) || (result != "completed" && candidate is not null))
-            throw new PlanException("invalid_candidate", "Supply an exact Git commit SHA only for a completed implementation.");
-        var outcome = new WorkerOutcome(id, result, candidate, notes);
+        if (candidate is not null && (result != "completed" || !Env.IsSha(candidate)))
+            throw new PlanException("invalid_candidate", "An explicit candidate must be a full Git commit ID for a completed implementation.");
         var prior = run.Outcomes?.SingleOrDefault(item => item.HandoffId == id);
         if (prior is not null)
         {
-            if (prior != outcome || run.Handoff?.Id != id)
+            var replay = new WorkerOutcome(id, result, candidate ?? prior.Candidate, notes);
+            if (prior != replay || run.Handoff?.Id != id)
                 throw new PlanException("worker_outcome_conflict", "This handoff already has a different or stale outcome.");
             return Summary(run);
         }
@@ -198,9 +196,10 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         if (result == "completed")
         {
             RequireStage(run, Working);
-            await git.Candidate(run, candidate!);
+            candidate = await git.Candidate(run, candidate);
         }
         else RequireStage(run, Working, Waiting);
+        var outcome = new WorkerOutcome(id, result, candidate, notes);
         run = (run with { Outcomes = [.. run.Outcomes ?? [], outcome] }).Move(next);
         store.Save(run);
         return Summary(run);
@@ -216,7 +215,6 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         RequireStage(run, "implementation_completed", "validating");
         if (store.List().Any(other => other.Id != run.Id && other.Stage is Working or "validating"))
             throw new PlanException("worker_slot_in_use", "Finish the active worker or validation before running checks.");
-        RequireResources();
         var candidate = run.Outcome!.Candidate!;
         await git.Candidate(run, candidate);
         var handoff = run.Handoff!;
@@ -272,33 +270,48 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
     private async Task<object> Publish(WorkflowState run)
     {
         if (run.Stage == "completed") return Summary(run);
-        RequireStage(run, Reviewing, "creating_pull_request");
-        var approved = Env.Get("APPROVED_EVIDENCE_SHA256");
+        var reviewed = Env.Get("FACTORY_DAGU_EVIDENCE_SHA256");
+        var sameRun = reviewed is not null && Env.Get("DAG_RUN_ID") == run.DaguRunId;
+        var decision = sameRun ? Env.Get("FACTORY_DAGU_PUBLICATION_DECISION") : null;
         var notes = Env.Notes(Env.Get("FACTORY_REVIEW_NOTES"));
+        if (decision == "decline" && notes.Length > 0 && run.Stage is Reviewing or "quality_gate_failed" or "blocked" or "waiting_for_correction")
+        {
+            store.Save((run with { Review = new(reviewed!, notes) }).Move("rejected"));
+            throw new PlanException("publication_declined", "The operator declined publication.");
+        }
+        RequireStage(run, Reviewing, "creating_pull_request");
+        var approved = reviewed is null ? Env.Get("APPROVED_EVIDENCE_SHA256") : sameRun ? reviewed : null;
+        var closeIssueOnMerge = decision == "publish_and_close";
+        var authorized = reviewed is null ? Env.Get("FACTORY_PUBLISH_APPROVED") == "true" : decision is "publish" or "publish_and_close";
         var body = ReviewPath(run);
-        if (approved is null || approved != run.EvidenceDigest || notes.Length == 0 ||
-            WorkflowStore.Digest(File.ReadAllBytes(body)) != approved || Env.Get("FACTORY_PUBLISH_APPROVED") != "true")
-            throw new PlanException("final_approval_mismatch", "Review the candidate and gates, record the review, and approve the exact evidence digest for publication.");
-        if (run.Review is not null && run.Review != new Review(approved, notes))
+        if (!authorized || approved is null || approved != run.EvidenceDigest || notes.Length == 0 ||
+            WorkflowStore.Digest(File.ReadAllBytes(body)) != approved)
+            throw new PlanException("final_approval_mismatch", "Review the candidate and gates, record the review, and authorize publication of the saved evidence.");
+        var review = new Review(approved, notes, closeIssueOnMerge);
+        if (run.Review is not null && run.Review != review)
             throw new PlanException("final_approval_conflict", "Resume using the same recorded approval and review.");
         if (run.Gates is not { Length: > 0 } || run.Gates.Any(gate => !gate.Passed ||
             WorkflowStore.Digest(File.ReadAllBytes(gate.Log)) != gate.Sha256))
             throw new PlanException("gate_evidence_changed", "Restore the original check logs before publication.");
         var candidate = run.Outcome!.Candidate!;
         await git.Candidate(run, candidate);
+        var delivery = new Delivery(settings, git, fixture, cancellation);
+        if (closeIssueOnMerge)
+            await delivery.CheckIssueClosureTarget(run.Profile.Repository, run.Profile.BaseBranch);
         if (run.Stage != "creating_pull_request")
         {
-            run = (run with { Review = new(approved, notes), PublicationDigest = WorkflowStore.Digest(candidate + ":" + approved) })
-                .Move("creating_pull_request");
+            var publication = candidate + ":" + approved + (closeIssueOnMerge ? ":close-on-merge" : "");
+            run = (run with { Review = review, PublicationDigest = WorkflowStore.Digest(publication) }).Move("creating_pull_request");
             store.Save(run);
         }
-        var delivery = new Delivery(settings, git, fixture, cancellation);
         if (run.PullRequest is null || !fixture)
         {
             var snapshot = store.RunPath(run.Id, $"approved-pr-{approved}.md");
             var content = File.ReadAllBytes(body);
             if (WorkflowStore.Digest(content) != approved)
                 throw new PlanException("final_approval_mismatch", "Restore the original approved review artifact.");
+            if (closeIssueOnMerge)
+                content = [.. Encoding.UTF8.GetBytes($"Closes #{run.Issue.Number}\n\n"), .. content];
             WorkflowStore.Write(snapshot, content);
             var pr = await delivery.Publish(run, candidate, snapshot);
             run = run with { PullRequest = pr };
@@ -324,14 +337,6 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         return Summary(run);
     }
 
-    private void RequireResources()
-    {
-        if (fixture && Env.Get("FACTORY_TEST_LOW_MEMORY") != "1") return;
-        var result = Resources.Check();
-        if (fixture || !result.Ready)
-            throw new PlanException("memory_deferred", "Free at least 4,096 MiB of physical and commit headroom, then retry.");
-    }
-
     private static string Feedback()
     {
         if (Env.Get("FACTORY_FEEDBACK") is { } manual) return Env.Notes(manual);
@@ -345,10 +350,11 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         ["GITHUB_ENTERPRISE_TOKEN"] = null, ["DAGU_OUTPUT_FILE"] = null
     };
 
-    private static object Summary(WorkflowState run) => new { run.Id, run.DaguRunId, run.Stage,
+    private object Summary(WorkflowState run) => new { run.Id, run.DaguRunId, run.Stage,
         issue = new { run.Issue.Number, run.Issue.Url }, run.PlanDigest, run.PlanRevision, run.PlanApproved, run.Handoff, run.DaguStatus, run.Gateway,
         outcome = run.Outcome is { } outcome ? new { outcome.Result, outcome.Candidate } : null,
-        run.Gates, run.EvidenceDigest, run.PullRequest, run.History };
+        run.Gates, run.EvidenceDigest, reviewPath = run.EvidenceDigest is null ? null : ReviewPath(run),
+        closeIssueOnMerge = run.Review?.CloseIssueOnMerge, run.PullRequest, run.History };
     private string ProfilePath(string id) => store.RunPath(id, "profile.json");
     private string PlanPath(WorkflowState run) => store.RunPath(run.Id, $"plan-{run.PlanRevision}.json");
     private string ReviewPath(WorkflowState run) => store.RunPath(run.Id, $"review-{run.Handoff!.Attempt}.md");

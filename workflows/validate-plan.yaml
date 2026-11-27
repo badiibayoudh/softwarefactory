@@ -13,13 +13,13 @@ steps:
     outputs:
       - name: sha256
     approval:
-      prompt: Review the original plan file. To validate approval for this revision, enter the SHA-256 from the step output.
-      input: [APPROVED_PLAN_SHA256]
-      required: [APPROVED_PLAN_SHA256]
+      prompt: Review the original plan file. Enter a review note and approve the exact revision shown in the step output.
+      input: [FACTORY_PLAN_REVIEW_NOTE]
+      required: [FACTORY_PLAN_REVIEW_NOTE]
   - id: check_revision
     depends: [validate]
     env:
-      VALIDATED_PLAN_SHA256: ${steps.validate.outputs.sha256}
+      FACTORY_DAGU_PLAN_SHA256: ${steps.validate.outputs.sha256}
     run: dotnet "${env.FACTORY_CLI_DLL}" plan verify-approval
     timeout_sec: 20
 

@@ -18,13 +18,14 @@ steps:
       - name: planSha256
       - name: planPath
     approval:
-      prompt: Review ${steps.plan.outputs.planPath}. Enter SHA-256 ${steps.plan.outputs.planSha256} to approve. Request changes to revise. For a manual plan, update the draft before requesting changes.
-      input: [APPROVED_PLAN_SHA256, FEEDBACK]
+      prompt: Review the saved plan from the step output. Enter a review note and approve the revision. Use Retry with feedback to request changes. For a manual plan, update the draft first.
+      input: [FACTORY_PLAN_REVIEW_NOTE, FEEDBACK]
+      required: [FACTORY_PLAN_REVIEW_NOTE]
 
   - id: prepare
     depends: [plan]
     env:
-      VALIDATED_PLAN_SHA256: ${steps.plan.outputs.planSha256}
+      FACTORY_DAGU_PLAN_SHA256: ${steps.plan.outputs.planSha256}
     run: dotnet "${env.FACTORY_CLI_DLL}" run prepare
     timeout_sec: 180
     outputs:
@@ -37,17 +38,13 @@ steps:
     depends: [prepare]
     action: human.task
     with:
-      prompt: "Start Factory run ${steps.prepare.outputs.factoryRunId} using the CLI. In Cline, implement the prompt at ${steps.prepare.outputs.promptPath} in ${steps.prepare.outputs.workspace}. Stop the worker before submitting the outcome."
+      prompt: "Start Factory run ${steps.prepare.outputs.factoryRunId} using the CLI. In Cline, implement the prompt at ${steps.prepare.outputs.promptPath} in ${steps.prepare.outputs.workspace}. Commit the reviewed changes and stop Cline before submitting the outcome. The Factory captures the clean worktree HEAD for a completed task."
       form:
         type: object
         properties:
           outcome:
             type: string
             enum: [completed, failed, cancelled, changes_requested, blocked]
-          candidate:
-            type: string
-            title: Exact candidate commit, for completed only
-            default: ""
           notes:
             type: string
             default: ""
@@ -62,7 +59,6 @@ steps:
     env:
       FACTORY_HANDOFF_ID: ${steps.prepare.outputs.handoffId}
       FACTORY_WORKER_OUTCOME: ${steps.worker_outcome.outputs.outcome}
-      FACTORY_CANDIDATE_SHA: ${steps.worker_outcome.outputs.candidate}
       FACTORY_WORKER_NOTES: ${steps.worker_outcome.outputs.notes}
       FACTORY_WORKER_STOPPED: ${steps.worker_outcome.outputs.stopped}
     run: dotnet "${env.FACTORY_CLI_DLL}" run report
@@ -76,12 +72,44 @@ steps:
       - name: qualityStatus
       - name: evidenceSha256
       - name: reviewPath
-    approval:
-      prompt: "Quality result: ${steps.review.outputs.qualityStatus}. Inspect ${steps.review.outputs.reviewPath}. If quality passed, review the exact candidate, record acceptance evidence, and enter the evidence SHA-256 ${steps.review.outputs.evidenceSha256}. Enter true only to authorize a branch push, draft PR and issue update. Otherwise, use Request changes or Reject."
-      input: [APPROVED_EVIDENCE_SHA256, FACTORY_REVIEW_NOTES, FACTORY_PUBLISH_APPROVED, FEEDBACK, FACTORY_SCOPE_CHANGED]
-      rewind_to: prepare
+  - id: final_approval
+    depends: [review]
+    action: human.task
+    with:
+      prompt: "Quality result: ${steps.review.outputs.qualityStatus}. Open the saved report at ${steps.review.outputs.reviewPath}. Choose publish_and_close only when this PR fully resolves the issue. GitHub will close the issue after a human merges it into the default branch. Choose publish to reference the issue without a closing link. Both options authorize the branch push, draft PR and issue comment. Choose decline to stop, or use Request changes."
+      form:
+        type: object
+        properties:
+          decision:
+            type: string
+            title: Publication decision
+            enum: [publish, publish_and_close, decline]
+          notes:
+            type: string
+            title: Review notes
+            minLength: 1
+            maxLength: 2000
+        required: [decision, notes]
+      push_back:
+        rewind_to: prepare
+        form:
+          type: object
+          properties:
+            FEEDBACK:
+              type: string
+              title: What should change?
+              minLength: 1
+              maxLength: 2000
+            FACTORY_SCOPE_CHANGED:
+              type: boolean
+              title: This changes the approved scope
+          required: [FEEDBACK]
 
   - id: publish
-    depends: [review]
+    depends: [final_approval]
+    env:
+      FACTORY_DAGU_EVIDENCE_SHA256: ${steps.review.outputs.evidenceSha256}
+      FACTORY_DAGU_PUBLICATION_DECISION: ${steps.final_approval.outputs.decision}
+      FACTORY_REVIEW_NOTES: ${steps.final_approval.outputs.notes}
     run: dotnet "${env.FACTORY_CLI_DLL}" run publish
     timeout_sec: 420
