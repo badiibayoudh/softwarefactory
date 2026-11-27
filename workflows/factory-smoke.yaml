@@ -1,10 +1,6 @@
 description: Verify installed tools and the isolated Gateway transport
 queue: factory-local
 dotenv: []
-secrets:
-  - name: FACTORY_GATEWAY_TOKEN
-    provider: env
-    key: FACTORY_GATEWAY_TOKEN
 env:
   FACTORY_CLI_DLL: ${FACTORY_CLI_DLL}
   FACTORY_GATEWAY_URL: ${FACTORY_GATEWAY_URL}

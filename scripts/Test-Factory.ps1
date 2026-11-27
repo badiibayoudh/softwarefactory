@@ -22,8 +22,6 @@ try {
         PORT = '0'
         CHATGPT_GATEWAY_TRANSPORT = 'mock'
         CHATGPT_GATEWAY_MONITOR_PERSIST = 'false'
-        CHATGPT_GATEWAY_API_KEY = 'mock-admin-no-upstream-access-0123'
-        CHATGPT_GATEWAY_CLIENTS = '[{"token":"mock-worker-no-upstream-access-0123","clientId":"probe","sessionId":"probe","factoryRunId":"probe","role":"developer"}]'
     }
     $gateway = Start-Process -FilePath 'node.exe' -ArgumentList 'server.mjs' -WorkingDirectory (Split-Path -Parent $server) `
         -Environment $isolated -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
@@ -36,30 +34,26 @@ try {
     }
     if (!$endpoint) { throw 'The isolated Gateway did not start.' }
     $originalUrl = $env:FACTORY_GATEWAY_URL
-    $originalToken = $env:FACTORY_GATEWAY_TOKEN
     try {
         $env:FACTORY_GATEWAY_URL = $endpoint
-        $env:FACTORY_GATEWAY_TOKEN = 'mock-worker-no-upstream-access-0123'
         & (Join-Path $PSScriptRoot 'Start-Dagu.ps1') -Action start
         if ($LASTEXITCODE -ne 0) { throw 'The Dagu smoke run failed.' }
         $factory = Join-Path $root 'src/Factory.Cli/bin/Release/net10.0/factory.dll'
-        $env:FACTORY_GATEWAY_TOKEN = 'mock-worker-no-upstream-access-0123'
         $mock = dotnet $factory gateway check | ConvertFrom-Json
         if ($LASTEXITCODE -ne 20 -or $mock.gateway.code -ne 'simulation_only' -or $mock.gateway.programmaticExecutionReady -or
-            !$mock.gateway.authentication.ready -or !$mock.gateway.clients.multiClient -or !$mock.gateway.clients.scopedAvailable -or
-            $mock.gateway.transport.availability.state -ne 'simulated') { throw 'The CLI accepted a mock for live execution or misreported auth.' }
-        $env:FACTORY_GATEWAY_TOKEN = 'mock-wrong-credential-0000'
-        $mock = dotnet $factory gateway check --allow-test-backend | ConvertFrom-Json
-        if ($LASTEXITCODE -ne 20 -or $mock.gateway.authentication.ready -or $mock.gateway.programmaticExecutionReady -or
-            $mock.gateway.code -ne 'credential_unverified') { throw 'The simulation opt-in reported an unverified credential or live readiness.' }
-        'Backend capabilities and the authenticated live-readiness gate passed.'
+            !$mock.gateway.clients.multiClient -or !$mock.gateway.clients.scopedAvailable -or
+            $mock.gateway.transport.availability.state -ne 'simulated') { throw 'The CLI accepted a mock for live execution.' }
+        $session = Invoke-RestMethod -Uri (([uri]$endpoint).GetLeftPart([System.UriPartial]::Authority) + '/v1/sessions') -Method Post
+        $env:FACTORY_GATEWAY_URL = ([uri]$endpoint).GetLeftPart([System.UriPartial]::Authority) + $session.apiBase
+        $scoped = dotnet $factory gateway check --allow-test-backend | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or $scoped.gateway.code -ne 'simulation_ready') { throw 'The Factory CLI rejected a registered session URL.' }
+        'Keyless Gateway and scoped URL checks passed.'
         $env:FACTORY_GATEWAY_URL = 'https://example.invalid/v1'
         $check = dotnet $factory gateway check | ConvertFrom-Json
         if ($LASTEXITCODE -ne 20 -or $check.gateway.code -ne 'loopback_v1_required') { throw 'The CLI accepted a non-loopback URL.' }
         'Gateway URL guard passed.'
     } finally {
         $env:FACTORY_GATEWAY_URL = $originalUrl
-        $env:FACTORY_GATEWAY_TOKEN = $originalToken
     }
 } finally {
     if ($gateway -and !$gateway.HasExited) {

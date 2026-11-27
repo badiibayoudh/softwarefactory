@@ -52,3 +52,9 @@ The next factory execution phase can use an authorized local or hosted backend t
 ### Browser HTTP capability
 
 Browser capability discovery now exposes programmatic HTTP access, caller-specific request readiness and a separate unattended readiness gate. The Factory CLI supports explicit interactive checks. All 69 Gateway tests passed. Factory build, authenticated Dagu smoke and readiness contract fixtures passed. The browser path was exercised through the local extension fixture.
+
+## Keyless local Gateway access — 2026-11-27
+
+The Gateway API, Monitor, Factory readiness CLI and Dagu smoke now use the loopback endpoint without bearer keys. Independent clients use scoped session URLs. Dagu's separate web UI sign-in still covers human approvals.
+
+The Gateway suite passed **69/69**. The Factory Release build completed with zero warnings and errors. The Dagu mock smoke and readiness fixtures passed, including keyless shared access and scoped URL checks. Plan validation and the Dagu approval, rejection and edited-revision tests passed. Live provider calls and signed-in IDE sessions were outside this verification.

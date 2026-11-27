@@ -5,7 +5,6 @@ $fixture = Join-Path $root 'tests/gateway-capabilities-fixture.mjs'
 $stdout = [System.IO.Path]::GetTempFileName()
 $stderr = [System.IO.Path]::GetTempFileName()
 $originalUrl = $env:FACTORY_GATEWAY_URL
-$originalToken = $env:FACTORY_GATEWAY_TOKEN
 $server = $null
 try {
     $server = Start-Process -FilePath 'node.exe' -ArgumentList ('"' + $fixture + '"') -WindowStyle Hidden `
@@ -18,17 +17,16 @@ try {
         Start-Sleep -Milliseconds 100
     }
     if (!$port) { throw 'The capability fixture did not start.' }
-    $env:FACTORY_GATEWAY_URL = "http://127.0.0.1:$port/v1"
     $cases = @(
-        @{Token='fixture-interactive'; Code='interactive_only'; Exit=20; State='connected'; Requests=$true; Ready=$false},
-        @{Token='fixture-interactive'; Flag='--interactive'; Code='interactive_ready'; Exit=0; State='connected'; Requests=$true; Ready=$false},
-        @{Token='fixture-live'; Flag='--interactive'; Code='interactive_unsupported'; Exit=20; State='verified'; Requests=$true; Ready=$true},
-        @{Token='fixture-unverified'; Code='backend_not_verified'; Exit=20; State='unverified'; Ready=$false},
-        @{Token='fixture-other'; Code='credential_unverified'; Exit=20; State='unverified'; Ready=$false},
-        @{Token='fixture-live'; Code='programmatic_ready'; Exit=0; State='verified'; Requests=$true; Ready=$true}
+        @{Scenario='1'; Code='interactive_only'; Exit=20; State='connected'; Requests=$true; Ready=$false},
+        @{Scenario='1'; Flag='--interactive'; Code='interactive_ready'; Exit=0; State='connected'; Requests=$true; Ready=$false},
+        @{Scenario='2'; Flag='--interactive'; Code='interactive_unsupported'; Exit=20; State='verified'; Requests=$true; Ready=$true},
+        @{Scenario='3'; Code='backend_not_verified'; Exit=20; State='unverified'; Ready=$false},
+        @{Scenario='4'; Flag='--interactive'; Code='backend_not_verified'; Exit=20; State='disconnected'; Ready=$false},
+        @{Scenario='2'; Code='programmatic_ready'; Exit=0; State='verified'; Requests=$true; Ready=$true}
     )
     foreach ($case in $cases) {
-        $env:FACTORY_GATEWAY_TOKEN = $case.Token
+        $env:FACTORY_GATEWAY_URL = "http://127.0.0.1:$port/sessions/00000000-0000-0000-0000-00000000000$($case.Scenario)/v1"
         $arguments = @('gateway','check')
         if ($case.Flag) { $arguments += $case.Flag }
         $result = dotnet $factory @arguments | ConvertFrom-Json
@@ -38,10 +36,9 @@ try {
             throw "Unexpected readiness for the $($case.Code) fixture."
         }
     }
-    'Capability contract passed for explicit interactive checks, unattended checks, authentication, and an unfamiliar adapter ID. All responses were simulated.'
+    'Capability contract passed for explicit interactive checks, unattended checks, scoped URLs, and an unfamiliar adapter ID. All responses were simulated.'
 } finally {
     $env:FACTORY_GATEWAY_URL = $originalUrl
-    $env:FACTORY_GATEWAY_TOKEN = $originalToken
     if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id; $server.WaitForExit() }
     Remove-Item -LiteralPath $stdout,$stderr
 }
