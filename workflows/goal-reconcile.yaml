@@ -1,0 +1,13 @@
+
+description: Advance approved Factory goals and show ticket and worker progress
+schedule: "*/1 * * * *"
+dotenv: []
+max_active_runs: 1
+hist_retention_days: 2
+max_active_steps: 1
+steps:
+  - id: reconcile
+    env:
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
+    run: dotnet "${env.FACTORY_CLI_DLL}" goal reconcile
+    timeout_sec: 55

@@ -9,13 +9,14 @@ internal sealed record IssueSnapshot(int Number, string Title, string Body, stri
 internal sealed record Handoff(string Id, int Attempt, string Workspace, string Branch, string PromptPath);
 internal sealed record WorkerOutcome(string HandoffId, string Result, string? Candidate, string Notes);
 internal sealed record GateEvidence(string Id, int ExitCode, bool Passed, bool Truncated, long DurationMs, string Log, string Sha256);
-internal sealed record Review(string EvidenceDigest, string Notes, bool CloseIssueOnMerge = false);
+internal sealed record Review(string EvidenceDigest, string Notes, bool CloseIssueOnMerge = false, bool ManualAcceptanceConfirmed = false);
 internal sealed record PullRequest(int Number, string Url);
 internal sealed record Transition(string Stage, DateTimeOffset At);
 internal sealed record WorkflowState(string Id, string DaguRunId, string Stage, IssueSnapshot Issue, ProjectProfile Profile,
     string RepositoryPath, string Gateway, string PlanDigest, int PlanRevision, string PlanSourceDigest, bool PlanApproved = false,
     Handoff? Handoff = null, WorkerOutcome[]? Outcomes = null, GateEvidence[]? Gates = null, string? EvidenceDigest = null,
-    Review? Review = null, string? PublicationDigest = null, PullRequest? PullRequest = null, Transition[]? History = null, string? DaguStatus = null)
+    Review? Review = null, string? PublicationDigest = null, PullRequest? PullRequest = null, Transition[]? History = null, string? DaguStatus = null,
+    TicketManifest? Ticket = null)
 {
     public WorkerOutcome? Outcome => Outcomes?.LastOrDefault(item => item.HandoffId == Handoff?.Id);
 
@@ -42,11 +43,11 @@ internal sealed class WorkflowStore
         Directory.CreateDirectory(Runs);
     }
 
-    public async Task<FileStream> Lock(CancellationToken cancellation)
+    public async Task<FileStream> Lock(CancellationToken cancellation, bool goals = false)
     {
         for (var attempt = 0; ; ++attempt)
         {
-            try { return new(Path.Combine(Root, "mutation.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            try { return new(Path.Combine(Root, goals ? "goals.lock" : "mutation.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
             catch (IOException) when (attempt < 30) { await Task.Delay(100, cancellation); }
             catch (IOException) { throw new PlanException("factory_busy", "Another Factory operation is in progress. Retry when it finishes."); }
         }

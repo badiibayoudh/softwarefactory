@@ -3,6 +3,8 @@
 
 The Factory uses Dagu for decisions and workflow state, Cline inside VS Code for supervised work, and the loopback Gateway for model communication. The [assessment and architecture](Interactive_IDE_Worker_Phase_A.md) explains the decisions. The implementation uses a manual Cline task handoff through the existing extension. It does not depend on a companion extension or a Cline CLI process.
 
+For new development goals, use the [goal-driven workflow](Goal_Driven_Factory_Operations.md). This guide covers the existing entry point for a GitHub issue and the underlying Cline worker.
+
 ## Install and prepare
 
 From the Factory checkout, install the pinned Dagu and GitHub CLI tools and build the CLI.

@@ -29,6 +29,7 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         {
             "prepare" => await Prepare(run),
             "start" => await Start(run),
+            "start-ticket" => run.Ticket is null ? Summary(run) : await Start(run, emitHandoff: false),
             "report" => await Report(run),
             "validate" => await Validate(run),
             "publish" => await Publish(run),
@@ -47,16 +48,20 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
             RequireStage(current, "waiting_for_plan_approval");
             if (source.Length == 0) throw WrongStage();
         }
-        var profilePath = Env.Require("FACTORY_PROJECT_PROFILE");
+        var ticket = new GoalStore(store).Manifest(id);
+        var profilePath = ticket?.ProfilePath ?? Env.Require("FACTORY_PROJECT_PROFILE");
         var (profile, profileBytes) = Plans.Read<ProjectProfile>(profilePath, 32 * 1024);
         Planning.CheckProfile(profile);
         var gateway = GatewayHealth.BaseUri(settings.Gateway)?.AbsoluteUri.TrimEnd('/')
             ?? throw new PlanException("loopback_v1_required", "Configure the loopback Gateway API base before preparing a plan.");
-        var repository = Path.GetFullPath(Env.Require("FACTORY_REPOSITORY_PATH"));
+        var repository = Path.GetFullPath(ticket?.RepositoryPath ?? Env.Require("FACTORY_REPOSITORY_PATH"));
         await git.CheckProject(repository, profile);
-        if (!int.TryParse(Env.Require("FACTORY_ISSUE_NUMBER"), out var number) || number <= 0)
+        var number = ticket?.IssueNumber ?? 0;
+        if (ticket is null && (!int.TryParse(Env.Require("FACTORY_ISSUE_NUMBER"), out number) || number <= 0))
             throw new PlanException("invalid_issue_number", "Supply a positive GitHub issue number.");
-        var issue = current?.Issue ?? await new Delivery(settings, git, fixture, cancellation).ReadIssue(profile, number);
+        var issue = ticket is not null
+            ? await VerifyTicket(ticket, profile)
+            : current?.Issue ?? await new Delivery(settings, git, fixture, cancellation).ReadIssue(profile, number);
         if (current is not null && (current.Issue.Number != number || current.RepositoryPath != repository || current.Gateway != gateway ||
             !File.ReadAllBytes(ProfilePath(id)).AsSpan().SequenceEqual(profileBytes)))
             throw new PlanException("project_changed", "Open a new run for a different repository, issue or trusted profile.");
@@ -67,7 +72,7 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         if (profile.PlanningMode == "gateway")
             bytes = Encoding.UTF8.GetBytes(await Planning.Generate(gateway, profile, issue, feedback, fixture, cancellation));
         else
-            (_, bytes) = Plans.Read<Plan>(Env.Require("FACTORY_PLAN_PATH"), 128 * 1024);
+            (_, bytes) = Plans.Read<Plan>(ticket?.PlanPath ?? Env.Require("FACTORY_PLAN_PATH"), 128 * 1024);
 
         var digest = WorkflowStore.Digest(bytes);
         if (current?.PlanDigest == digest)
@@ -77,7 +82,7 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         var checkedPlan = Plans.Check(draft, ProfilePath(id));
         if (source.Length != 0) WorkflowStore.WriteText(store.RunPath(id, $"plan-feedback-{nextRevision}.txt"), feedback);
         var state = new WorkflowState(id, Env.Get("DAG_RUN_ID") ?? id, "created", issue, profile, repository, gateway, checkedPlan.Sha256,
-            nextRevision, source, History: current?.History).Move("planning").Move("waiting_for_plan_approval");
+            nextRevision, source, History: current?.History, Ticket: ticket).Move("planning").Move("waiting_for_plan_approval");
         store.Save(state);
         return PlanOutput(state);
     }
@@ -89,6 +94,7 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
             throw new PlanException("plan_artifact_changed", "The durable plan revision has changed. Reconcile it before resuming.");
         Env.Output("planSha256", run.PlanDigest);
         Env.Output("planPath", plan);
+        if (run.Ticket is not null) GoalStore.Artifact("ticket-plan.json", plan);
         return new { run.Id, run.Stage, plan, run.PlanDigest, run.PlanRevision };
     }
 
@@ -124,6 +130,7 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
             details.AddRange(run.Gates.Where(gate => !gate.Passed)
                 .Select(gate => $"{gate.Id} failed with exit {gate.ExitCode}. Log: {gate.Log}"));
         details.Add(Feedback());
+        if (run.Ticket is { } ticket) await VerifyTicket(ticket, run.Profile);
         if (!correcting) store.Save((run with { PlanApproved = true }).Move("preparing_workspace"));
         await git.EnsureWorkspace(run, workspace, branch);
         var (plan, planBytes) = Plans.Read<Plan>(planPath, 128 * 1024);
@@ -143,15 +150,24 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         Env.Output("workspace", handoff.Workspace);
         Env.Output("promptPath", handoff.PromptPath);
         Env.Output("factoryRunId", run.Id);
+        Env.Output("workerInstructions", run.Ticket is null
+            ? $"Start Factory run {run.Id} using the CLI. Then open the saved prompt."
+            : "The Factory reserved the worker and opens the workspace before the outcome form. Copy cline-prompt.md from Artifacts into Cline.");
+        if (run.Ticket is not null) GoalStore.Artifact("cline-prompt.md", handoff.PromptPath);
         return new { run.Id, run.Stage, handoff };
     }
 
-    private async Task<object> Start(WorkflowState run)
+    private async Task<object> Start(WorkflowState run, bool emitHandoff = true)
     {
-        if (run.Stage == Working) return HandoffOutput(run);
+        if (run.Stage == Working) return emitHandoff ? HandoffOutput(run) : Summary(run);
         RequireStage(run, Waiting);
         if (store.List().Any(other => other.Id != run.Id && other.Stage is Working or "validating"))
             throw new PlanException("worker_slot_in_use", "An existing run owns the coding or validation slot. Confirm it stopped first.");
+        if (run.Ticket is { } ticket)
+        {
+            CheckMemory(ticket);
+            await VerifyTicket(ticket, run.Profile);
+        }
         if (!fixture)
         {
             var ide = worker.Check();
@@ -165,8 +181,13 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         if (!File.Exists(handoff.PromptPath)) throw new PlanException("handoff_missing", "Reconcile the missing handoff artifact.");
         run = run.Move(Working);
         store.Save(run);
-        worker.Open(run);
-        return HandoffOutput(run);
+        try { worker.Open(run); }
+        catch (PlanException)
+        {
+            store.Save(run.Move(Waiting));
+            throw;
+        }
+        return emitHandoff ? HandoffOutput(run) : Summary(run);
     }
 
     private async Task<object> Report(WorkflowState run)
@@ -215,6 +236,7 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         RequireStage(run, "implementation_completed", "validating");
         if (store.List().Any(other => other.Id != run.Id && other.Stage is Working or "validating"))
             throw new PlanException("worker_slot_in_use", "Finish the active worker or validation before running checks.");
+        if (run.Ticket is { } ticket) CheckMemory(ticket);
         var candidate = run.Outcome!.Candidate!;
         await git.Candidate(run, candidate);
         var handoff = run.Handoff!;
@@ -252,6 +274,16 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
             changed.Replace("\n", "\n    ") + "\n\n## Checks\n" +
             string.Join('\n', results.Select(result => $"- {result.Id}: passed ({result.DurationMs} ms, log SHA-256 {result.Sha256})")) +
             $"\n\nRun: {run.Id} · Approved plan SHA-256: {run.PlanDigest}\n";
+        if (run.Ticket is { } goalTicket)
+        {
+            var commits = await git.Require(handoff.Workspace, "log", "--format=%h %s",
+                $"{run.Profile.BaseCommit}..{candidate}");
+            report += $"\n## Goal and ticket\n{goalTicket.GoalId} / {goalTicket.TicketKey}\n\n## Commits\n"
+                + "    " + commits.Replace("\n", "\n    ") + "\n";
+            if (goalTicket.ManualAcceptance.Length > 0)
+                report += "\n## Manual acceptance\n" + string.Join('\n', goalTicket.ManualAcceptance.Select(item => "- " + item)) + "\n";
+            report += $"\n## Proposed pull request\n{handoff.Branch} into {run.Profile.BaseBranch}\n";
+        }
         var evidence = WorkflowStore.Digest(report);
         WorkflowStore.WriteText(ReviewPath(run), report);
         run = (run with { EvidenceDigest = evidence }).Move(Reviewing);
@@ -264,6 +296,13 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         Env.Output("qualityStatus", result);
         Env.Output("evidenceSha256", run.EvidenceDigest ?? "not-ready");
         Env.Output("reviewPath", run.EvidenceDigest is null ? store.RunPath(run.Id, $"prompt-{run.Handoff!.Attempt}.md") : ReviewPath(run));
+        if (run.Ticket is not null)
+        {
+            foreach (var gate in run.Gates ?? [])
+                GoalStore.Artifact(Path.GetFileName(gate.Log), gate.Log);
+            if (run.EvidenceDigest is not null)
+                GoalStore.Artifact("publication-review.md", ReviewPath(run));
+        }
         return Summary(run);
     }
 
@@ -287,10 +326,19 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         if (!authorized || approved is null || approved != run.EvidenceDigest || notes.Length == 0 ||
             WorkflowStore.Digest(File.ReadAllBytes(body)) != approved)
             throw new PlanException("final_approval_mismatch", "Review the candidate and gates, record the review, and authorize publication of the saved evidence.");
-        var review = new Review(approved, notes, closeIssueOnMerge);
+        var manualAcceptanceConfirmed = run.Ticket?.ManualAcceptance.Length > 0 && sameRun && Env.Get("FACTORY_DAGU_MANUAL_ACCEPTED") == "true";
+        if (run.Ticket is { } ticket)
+        {
+            if (ticket.ManualAcceptance.Length > 0 && !manualAcceptanceConfirmed)
+                throw new PlanException("manual_acceptance_pending", "Confirm the manual acceptance criteria in the Dagu publication form.");
+            if (ticket.RequireIssueClosure && !closeIssueOnMerge)
+                throw new PlanException("issue_closure_required", "This project requires publish_and_close for a resolved ticket.");
+            if (run.Stage != "creating_pull_request") await VerifyTicket(ticket, run.Profile);
+        }
+        var review = new Review(approved, notes, closeIssueOnMerge, manualAcceptanceConfirmed);
         if (run.Review is not null && run.Review != review)
             throw new PlanException("final_approval_conflict", "Resume using the same recorded approval and review.");
-        if (run.Gates is not { Length: > 0 } || run.Gates.Any(gate => !gate.Passed ||
+        if (run.Gates is not { Length: > 0 } gates || gates.Any(gate => !gate.Passed ||
             WorkflowStore.Digest(File.ReadAllBytes(gate.Log)) != gate.Sha256))
             throw new PlanException("gate_evidence_changed", "Restore the original check logs before publication.");
         var candidate = run.Outcome!.Candidate!;
@@ -310,6 +358,13 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
             var content = File.ReadAllBytes(body);
             if (WorkflowStore.Digest(content) != approved)
                 throw new PlanException("final_approval_mismatch", "Restore the original approved review artifact.");
+            if (run.Ticket is not null)
+            {
+                // Keep operator criteria in the local reviewed artifact. The PR allows only the explicitly approved issue link.
+                var checks = string.Join('\n', gates.Select(gate => "- " + gate.Id + " passed"));
+                content = Encoding.UTF8.GetBytes(
+                    $"Refs {run.Issue.Url}\n\nFactory run {run.Id} validated candidate {candidate}.\n\n## Quality gates\n{checks}\n");
+            }
             if (closeIssueOnMerge)
                 content = [.. Encoding.UTF8.GetBytes($"Closes #{run.Issue.Number}\n\n"), .. content];
             WorkflowStore.Write(snapshot, content);
@@ -321,6 +376,23 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         run = run.Move("completed");
         store.Save(run);
         return Summary(run);
+    }
+
+    private async Task<IssueSnapshot> VerifyTicket(TicketManifest ticket, ProjectProfile profile)
+    {
+        var goal = new GoalStore(store).Read(ticket.GoalId);
+        if (await git.ResolveBase(goal.Project) != profile.BaseCommit)
+            throw new PlanException("ticket_base_changed", "The target branch advanced. Review the ticket against the current base before continuing.");
+        var issue = await new GoalDelivery(settings, git, fixture, store.Root, cancellation).Issue(ticket.Repository, ticket.IssueNumber);
+        if (issue.State != "OPEN" || GoalDelivery.Fingerprint(issue) != ticket.IssueFingerprint)
+            throw new PlanException("published_issue_changed", "The issue was edited or closed. Review the approved requirements before continuing.");
+        return issue;
+    }
+
+    private static void CheckMemory(TicketManifest ticket)
+    {
+        if (ticket.MinimumAvailablePhysicalMiB is { } minimum && (Resources.Check().AvailablePhysicalMiB ?? 0) < minimum)
+            throw new PlanException("insufficient_available_memory", $"Free memory to meet the registered {minimum} MiB minimum, then retry.");
     }
 
     private object Sync(WorkflowState? run)
@@ -351,10 +423,10 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
     };
 
     private object Summary(WorkflowState run) => new { run.Id, run.DaguRunId, run.Stage,
-        issue = new { run.Issue.Number, run.Issue.Url }, run.PlanDigest, run.PlanRevision, run.PlanApproved, run.Handoff, run.DaguStatus, run.Gateway,
+        issue = new { run.Issue.Number, run.Issue.Url }, goal = run.Ticket?.GoalId, ticket = run.Ticket?.TicketKey, run.PlanDigest, run.PlanRevision, run.PlanApproved, run.Handoff, run.DaguStatus, run.Gateway,
         outcome = run.Outcome is { } outcome ? new { outcome.Result, outcome.Candidate } : null,
         run.Gates, run.EvidenceDigest, reviewPath = run.EvidenceDigest is null ? null : ReviewPath(run),
-        closeIssueOnMerge = run.Review?.CloseIssueOnMerge, run.PullRequest, run.History };
+        closeIssueOnMerge = run.Review?.CloseIssueOnMerge, manualAcceptanceConfirmed = run.Review?.ManualAcceptanceConfirmed, run.PullRequest, run.History };
     private string ProfilePath(string id) => store.RunPath(id, "profile.json");
     private string PlanPath(WorkflowState run) => store.RunPath(run.Id, $"plan-{run.PlanRevision}.json");
     private string ReviewPath(WorkflowState run) => store.RunPath(run.Id, $"review-{run.Handoff!.Attempt}.md");

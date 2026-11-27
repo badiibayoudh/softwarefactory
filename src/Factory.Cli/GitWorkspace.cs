@@ -24,15 +24,37 @@ internal sealed class GitWorkspace(bool fixture, CancellationToken cancellation)
 
     public async Task CheckProject(string repository, ProjectProfile profile)
     {
+        await CheckOrigin(repository, profile.Repository);
+        var verified = await Require(repository, "rev-parse", "--verify", profile.BaseCommit + "^{commit}");
+        if (verified != profile.BaseCommit) throw new PlanException("base_mismatch", "Fetch and verify the approved base commit.");
+        await Require(repository, "check-ref-format", "refs/heads/" + profile.BaseBranch);
+    }
+
+    public async Task<string> ResolveBase(RegisteredProject project)
+    {
+        var repository = project.LocalPath;
+        await CheckOrigin(repository, project.Repository);
+        var source = "refs/heads/" + project.BaseBranch;
+        await Require(repository, "check-ref-format", source);
+        var observed = await Require(repository, "ls-remote", "--exit-code", "--refs", "origin", source);
+        var fields = observed.Split('\t');
+        if (fields.Length != 2 || fields[1] != source || !Env.IsSha(fields[0]))
+            throw new PlanException("invalid_remote_base", "Verify the registered base branch on the trusted GitHub remote.");
+        await Require(repository, "fetch", "--no-tags", "--no-write-fetch-head", "origin", source);
+        var baseline = await Require(repository, "rev-parse", "--verify", fields[0] + "^{commit}");
+        if (baseline != fields[0] || await Require(repository, "ls-remote", "--exit-code", "--refs", "origin", source) != observed)
+            throw new PlanException("remote_base_moved", "The registered target branch moved while fetching. Retry the workflow step.");
+        return baseline;
+    }
+
+    private async Task CheckOrigin(string repository, string github)
+    {
         var root = await Require(repository, "rev-parse", "--show-toplevel");
         if (!SamePath(root, repository)) throw new PlanException("workspace_not_root", "Select the trusted repository root.");
         var remote = await Require(repository, "remote", "get-url", "--all", "origin");
         var push = await Require(repository, "remote", "get-url", "--push", "--all", "origin");
-        if (!ValidRemote(remote, profile.Repository) || !ValidRemote(push, profile.Repository))
+        if (!ValidRemote(remote, github) || !ValidRemote(push, github))
             throw new PlanException("origin_mismatch", "Both origin URLs must identify the approved GitHub repository.");
-        var verified = await Require(repository, "rev-parse", "--verify", profile.BaseCommit + "^{commit}");
-        if (verified != profile.BaseCommit) throw new PlanException("base_mismatch", "Fetch and verify the approved base commit.");
-        await Require(repository, "check-ref-format", "refs/heads/" + profile.BaseBranch);
     }
 
     private bool ValidRemote(string remote, string repository)

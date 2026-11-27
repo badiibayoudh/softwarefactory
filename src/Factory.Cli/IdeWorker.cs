@@ -50,6 +50,11 @@ internal sealed class IdeWorker(bool fixture) : IWorker
             WriteList(text, "Acceptance criteria", item.AcceptanceCriteria);
             WriteList(text, "Dependencies", item.Dependencies);
         }
+        if (run.Ticket is { } ticket)
+        {
+            text.AppendLine().AppendLine("## Approved goal and project context").AppendLine(ticket.Context);
+            WriteList(text, "Operator visual or manual acceptance", ticket.ManualAcceptance);
+        }
         text.AppendLine().AppendLine("## Requirements from the issue").AppendLine(run.Issue.Body);
         WriteList(text, "Project context and architectural constraints", run.Profile.ProjectContext);
         WriteList(text, "Coding standards", run.Profile.CodingStandards);

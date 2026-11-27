@@ -1,0 +1,31 @@
+
+{
+  "schemaVersion": 1,
+  "id": "smoke-test",
+  "name": "Software Factory Smoke Test",
+  "localPath": "C:/data/git/softwarefactory-smoke-test",
+  "repository": "badiibayoudh/softwarefactory-smoke-test",
+  "baseBranch": "main",
+  "validationProfile": "python",
+  "resourceClasses": ["lightweight"],
+  "planningMode": "interactive",
+  "documentPaths": ["README.md"],
+  "codingStandards": ["Use Python standard-library modules and keep existing smoke-test files intact."],
+  "mcpCapabilities": [],
+  "validation": {
+    "maxCorrections": 1,
+    "commands": [
+      {
+        "id": "git-diff-check",
+        "tool": "git",
+        "arguments": ["diff", "--check", "HEAD^", "HEAD"]
+      },
+      {
+        "id": "python-syntax",
+        "tool": "python",
+        "arguments": ["-c", "from pathlib import Path; files = [p for p in Path('.').rglob('*.py') if '.git' not in p.parts]; assert files, 'No Python scripts found'; [compile(p.read_bytes(), str(p), 'exec') for p in files]"]
+      }
+    ]
+  },
+  "requireIssueClosure": true
+}

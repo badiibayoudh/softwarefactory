@@ -1,0 +1,138 @@
+
+description: Submit a development goal, review the proposal, and authorize GitHub issue creation
+dotenv: []
+max_active_steps: 1
+params:
+  - name: project
+    type: string
+    description: Registered Factory project
+    enum: [unregistered] # FACTORY_PROJECT_SELECTOR
+    required: true
+  - name: title
+    type: string
+    description: Short goal title
+    required: true
+  - name: description
+    type: string
+    description: Describe the development goal and its requirements
+    required: true
+  - name: constraints
+    type: string
+    description: Additional requirements or technical constraints
+    default: ""
+  - name: acceptance
+    type: string
+    description: Optional acceptance criteria
+    default: ""
+  - name: priority
+    type: string
+    enum: [low, normal, high]
+    default: normal
+  - name: execution
+    type: string
+    enum: [interactive-ide]
+    default: interactive-ide
+  - name: planning
+    type: string
+    enum: [project, interactive, gateway]
+    default: project
+handler_on:
+  abort:
+    run: dotnet "${env.FACTORY_CLI_DLL}" goal sync
+    timeout_sec: 20
+  failure:
+    run: dotnet "${env.FACTORY_CLI_DLL}" goal sync
+    timeout_sec: 20
+steps:
+  - id: resolve
+    env:
+      FACTORY_GOAL_PROJECT: ${params.project}
+      FACTORY_GOAL_TITLE: ${params.title}
+      FACTORY_GOAL_DESCRIPTION: ${params.description}
+      FACTORY_GOAL_CONSTRAINTS: ${params.constraints}
+      FACTORY_GOAL_ACCEPTANCE: ${params.acceptance}
+      FACTORY_GOAL_PRIORITY: ${params.priority}
+      FACTORY_GOAL_EXECUTION: ${params.execution}
+      FACTORY_GOAL_PLANNING: ${params.planning}
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
+    run: dotnet "${env.FACTORY_CLI_DLL}" goal init
+    timeout_sec: 180
+
+  - id: prepare_proposal
+    depends: [resolve]
+    env:
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
+    run: dotnet "${env.FACTORY_CLI_DLL}" goal plan
+    timeout_sec: 420
+    outputs:
+      - name: plannerStatus
+      - name: planningPrompt
+
+  - id: planner_input
+    depends: [prepare_proposal]
+    action: human.task
+    with:
+      prompt: "Planner status: ${steps.prepare_proposal.outputs.plannerStatus}. If a proposal was generated, leave the field empty and select Complete task. Otherwise, use planning-prompt.md from Artifacts in a supervised planner, then paste its unformatted JSON response here."
+      form:
+        type: object
+        properties:
+          proposal:
+            type: string
+            title: Structured planner response
+            default: ""
+            maxLength: 24000
+
+  - id: proposal
+    depends: [planner_input]
+    env:
+      FACTORY_GOAL_PROPOSAL: ${steps.planner_input.outputs.proposal}
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
+    run: dotnet "${env.FACTORY_CLI_DLL}" goal propose
+    timeout_sec: 30
+    outputs:
+      - name: proposalDigest
+      - name: proposalReport
+  - id: proposal_approval
+    depends: [proposal]
+    action: human.task
+    with:
+      prompt: "Review proposal.md in Artifacts. Choose approve to authorize GitHub issue creation. Leave the ticket selection empty for all tickets, or enter comma-separated keys with their prerequisites. Use Request changes to revise scope, priorities, criteria, or ticket breakdown."
+      form:
+        type: object
+        properties:
+          decision:
+            type: string
+            enum: [approve, reject]
+          notes:
+            type: string
+            title: Review notes
+            minLength: 1
+            maxLength: 2000
+          selection:
+            type: string
+            title: Approved ticket keys (blank for all)
+            default: ""
+            maxLength: 700
+        required: [decision, notes]
+      push_back:
+        rewind_to: prepare_proposal
+        form:
+          type: object
+          properties:
+            FEEDBACK:
+              type: string
+              title: Requested changes
+              minLength: 1
+              maxLength: 2000
+          required: [FEEDBACK]
+
+  - id: publish_issues
+    depends: [proposal_approval]
+    env:
+      FACTORY_DAGU_GOAL_DIGEST: ${steps.proposal.outputs.proposalDigest}
+      FACTORY_GOAL_DECISION: ${steps.proposal_approval.outputs.decision}
+      FACTORY_GOAL_REVIEW_NOTE: ${steps.proposal_approval.outputs.notes}
+      FACTORY_GOAL_SELECTION: ${steps.proposal_approval.outputs.selection}
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
+    run: dotnet "${env.FACTORY_CLI_DLL}" goal publish
+    timeout_sec: 900

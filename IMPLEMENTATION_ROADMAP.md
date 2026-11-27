@@ -2,6 +2,24 @@
 
 Specification: [Software Factory Architecture and Implementation Specification](docs/Software_Factory_Architecture_and_Implementation_Specification.md). The factory and Gateway are separate repositories.
 
+## Goal-driven orchestration roadmap
+
+The [Phase 1 assessment](docs/Goal_Driven_Orchestration_Phase_1.md) established the root-run architecture. The [goal-driven operations guide](docs/Goal_Driven_Factory_Operations.md) documents the implementation and the operator workflow.
+
+| Phase | Status | Verified result |
+|---|---|---|
+| 1 — Assessment and design | Approved | Inspected all three checkouts and the installed Dagu 2.27.0 runtime. The release supports typed goal input, persistent root waits and stable enqueue IDs. |
+| 2 — Registry and intake | Implemented | Registered the disposable smoke project and resolved its real GitHub base. The fixture validated multiline native start input, a non-main branch, tracked documentation and preservation of a dirty local checkout. |
+| 3 — Planning and approval | Implemented | Native actions verified revision, rejection, approval binding and zero issue writes before approval. Deterministic planning and supervised fallback for an unavailable Gateway passed. Live unattended planning requires a separately verified backend. |
+| 4 — Issues and scheduling | Implemented | Simulated GitHub issue writes recovered a lost reply during a batch without duplication. The actual Dagu queue admitted stable root runs and processed three dependent tickets in order. |
+| 5 — Interactive IDE integration | Implemented | Ticket manifests generated the profile, base, plan, worktree and Cline prompt. The fixture verified persistent worker reservation and the existing worker regressions verify one-agent admission. The live horse run has yet to reach VS Code. |
+| 6 — Quality and publication | Implemented | Quality gate rejection and bounded correction passed in the interactive suite. The goal fixture verified manual acceptance, explicit publication, and that each dependent ticket used its predecessor's verified integrated base. |
+| 7 — Recovery and live verification | Implemented, live run awaiting operator | Restart recovery passed while an IDE worker action was pending. Checked the live scheduled reconciler and the horse goal in the existing Dagu service. The horse goal awaits supervised planning and proposal approval. |
+
+Dagu owns runtime waits, approval history and scheduling. The Factory stores registered projects, goal decisions, immutable proposal revisions and stable ticket manifests under the local state root. GitHub issue and PR identities are persisted individually. The reconciler verifies the merge and rejects unexplained target changes before starting dependents. The latest scheduled run exposes project, goal, worker and gate status in its artifacts.
+
+Regression verification on Windows used the Factory Release build, Dagu 2.27.0 definition validation, the goal-driven and issue-driven Factory fixtures, the Gateway capability fixture, plan revision and authenticated Dagu approval fixtures, and the Dagu mock Gateway smoke. The Gateway suite passed 69 of 69 tests with loopback access. The live Gateway reported interactive readiness and no unattended execution readiness. The smoke repository had no horse issue at the planning gate.
+
 ## Interactive IDE worker roadmap
 
 The [Phase A assessment and proposed design](docs/Interactive_IDE_Worker_Phase_A.md) is the current plan for the interactive workflow. This roadmap uses the existing Gateway and Dagu foundation. Earlier numbered phases below retain the evidence from the previous design.

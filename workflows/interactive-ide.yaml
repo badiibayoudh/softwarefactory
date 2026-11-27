@@ -12,6 +12,8 @@ handler_on:
     timeout_sec: 15
 steps:
   - id: plan
+    env:
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
     run: dotnet "${env.FACTORY_CLI_DLL}" run plan
     timeout_sec: 420
     outputs:
@@ -25,6 +27,7 @@ steps:
   - id: prepare
     depends: [plan]
     env:
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
       FACTORY_DAGU_PLAN_SHA256: ${steps.plan.outputs.planSha256}
     run: dotnet "${env.FACTORY_CLI_DLL}" run prepare
     timeout_sec: 180
@@ -33,12 +36,18 @@ steps:
       - name: handoffId
       - name: workspace
       - name: promptPath
+      - name: workerInstructions
+
+  - id: start_ticket
+    depends: [prepare]
+    run: dotnet "${env.FACTORY_CLI_DLL}" run start-ticket
+    timeout_sec: 180
 
   - id: worker_outcome
-    depends: [prepare]
+    depends: [start_ticket]
     action: human.task
     with:
-      prompt: "Start Factory run ${steps.prepare.outputs.factoryRunId} using the CLI. In Cline, implement the prompt at ${steps.prepare.outputs.promptPath} in ${steps.prepare.outputs.workspace}. Commit the reviewed changes and stop Cline before submitting the outcome. The Factory captures the clean worktree HEAD for a completed task."
+      prompt: "${steps.prepare.outputs.workerInstructions} In Cline, implement the prompt at ${steps.prepare.outputs.promptPath} in ${steps.prepare.outputs.workspace}. Commit the reviewed changes and stop Cline before submitting the outcome. The Factory captures the clean worktree HEAD for a completed task."
       form:
         type: object
         properties:
@@ -66,6 +75,8 @@ steps:
 
   - id: review
     depends: [record]
+    env:
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
     run: dotnet "${env.FACTORY_CLI_DLL}" run validate
     timeout_sec: 2400
     outputs:
@@ -76,7 +87,7 @@ steps:
     depends: [review]
     action: human.task
     with:
-      prompt: "Quality result: ${steps.review.outputs.qualityStatus}. Open the saved report at ${steps.review.outputs.reviewPath}. Choose publish_and_close only when this PR fully resolves the issue. GitHub will close the issue after a human merges it into the default branch. Choose publish to reference the issue without a closing link. Both options authorize the branch push, draft PR and issue comment. Choose decline to stop, or use Request changes."
+      prompt: "Quality result: ${steps.review.outputs.qualityStatus}. Open the saved report at ${steps.review.outputs.reviewPath}. Choose publish_and_close only when this PR fully resolves the issue. GitHub will close the issue after a human merges it into the default branch. Choose publish to reference the issue without a closing link. Both options authorize the branch push, draft PR and issue comment. If the report lists manual acceptance criteria, verify them and select the confirmation. Choose decline to stop, or use Request changes."
       form:
         type: object
         properties:
@@ -89,6 +100,10 @@ steps:
             title: Review notes
             minLength: 1
             maxLength: 2000
+          manualAccepted:
+            type: boolean
+            title: I verified all manual acceptance criteria listed in the report
+            default: false
         required: [decision, notes]
       push_back:
         rewind_to: prepare
@@ -110,6 +125,7 @@ steps:
     env:
       FACTORY_DAGU_EVIDENCE_SHA256: ${steps.review.outputs.evidenceSha256}
       FACTORY_DAGU_PUBLICATION_DECISION: ${steps.final_approval.outputs.decision}
+      FACTORY_DAGU_MANUAL_ACCEPTED: ${steps.final_approval.outputs.manualAccepted}
       FACTORY_REVIEW_NOTES: ${steps.final_approval.outputs.notes}
     run: dotnet "${env.FACTORY_CLI_DLL}" run publish
     timeout_sec: 420

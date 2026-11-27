@@ -3,7 +3,7 @@ using System.Text.Json;
 using Factory;
 
 var settings = LocalSettings.Read();
-using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(args is ["run", ..] ? 2350 : 25));
+using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(args is ["run" or "goal", ..] ? 2350 : 25));
 Console.CancelKeyPress += (_, args) => { args.Cancel = true; cancellation.Cancel(); };
 
 try
@@ -46,13 +46,29 @@ try
             Write(new { schemaVersion = 1, resources });
             return resources.Ready ? 0 : 20;
         }
+        case ["project", "list"]:
+        {
+            Write(new GoalWorkflow(settings, Env.Get("FACTORY_TEST_MODE") == "1", cancellation.Token).Projects());
+            return 0;
+        }
+        case ["project", "register", var projectPath]:
+        {
+            Write(await new GoalWorkflow(settings, Env.Get("FACTORY_TEST_MODE") == "1", cancellation.Token).Register(projectPath));
+            return 0;
+        }
+        case ["goal", var command, ..] when args.Length is 2 or 3:
+        {
+            var goals = new GoalWorkflow(settings, Env.Get("FACTORY_TEST_MODE") == "1", cancellation.Token);
+            Write(await goals.Execute(command, args.Length == 3 ? args[2] : null));
+            return 0;
+        }
         case ["run", "status"] or ["run", "status", _]:
         {
             var runs = new InteractiveWorkflow(settings, Env.Get("FACTORY_TEST_MODE") == "1", cancellation.Token);
             Write(runs.Status(args.Length == 3 ? args[2] : null));
             return 0;
         }
-        case ["run", "plan" or "prepare" or "start" or "report" or "validate" or "publish" or "sync", ..] when args.Length is 2 or 3:
+        case ["run", "plan" or "prepare" or "start" or "start-ticket" or "report" or "validate" or "publish" or "sync", ..] when args.Length is 2 or 3:
         {
             var work = new InteractiveWorkflow(settings, Env.Get("FACTORY_TEST_MODE") == "1", cancellation.Token);
             Write(await work.Execute(args[1], args.Length == 3 ? args[2] : null));
@@ -60,7 +76,7 @@ try
         }
         default:
             Write(new { schemaVersion = 1, code = "invalid_command", message =
-                "Use factory doctor, gateway check, resources check, plan validate, or run status/plan/prepare/start/report/validate/publish." });
+                "Use factory doctor, gateway check, resources check, plan validate, project register/list, goal status/reconcile, or run status/plan/prepare/start/report/validate/publish." });
             return 2;
     }
 }
