@@ -1,0 +1,62 @@
+{
+  "id": "node-typescript",
+  "name": "Node.js / TypeScript",
+  "tools": [
+    "node",
+    "npm"
+  ],
+  "resourceClasses": [
+    "node-build"
+  ],
+  "mcpCapabilities": [
+    "Context7"
+  ],
+  "documentation": [
+    "README.md",
+    "docs"
+  ],
+  "codingStandards": [
+    "Commit the lockfile and provide build and test scripts in package.json."
+  ],
+  "build": "Install from a committed npm lockfile, then run the package build and tests.",
+  "packaging": "Use npm pack or document deployment artifacts in the repository.",
+  "commands": [
+    {
+      "id": "npm-install",
+      "tool": "npm",
+      "arguments": [
+        "ci",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "package-lock.json"
+      ]
+    },
+    {
+      "id": "npm-build",
+      "tool": "npm",
+      "arguments": [
+        "run",
+        "build"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "package.json"
+      ]
+    },
+    {
+      "id": "npm-test",
+      "tool": "npm",
+      "arguments": [
+        "test"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "package.json"
+      ]
+    }
+  ]
+}

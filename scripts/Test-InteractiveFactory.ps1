@@ -98,7 +98,10 @@ try {
         schemaVersion=1;repository='owner/example';baseCommit=$base;validationProfile='nodejs';resourceClasses=@('local-build')
         execution=@{mode='interactive-ide';maxParallelAgents=1;requirePlanApproval=$true;requireImplementationApproval=$true}
         ide=@{autoOpenWorkspace=$false;reuseWindow=$false}
-        validation=@{maxCorrections=1;commands=@(@{id='unit';tool='node';arguments=@('check.mjs');timeoutSeconds=10})}
+        validation=@{maxCorrections=1;commands=@(
+            @{id='unit';tool='node';arguments=@('check.mjs');timeoutSeconds=10}
+            @{id='scaffold-check';tool='node';arguments=@('-e','process.exit(0)');timeoutSeconds=10;whenAny=@('scaffold.txt')}
+        )}
         projectContext=@('One isolated worktree');codingStandards=@('Keep source readable');mcpCapabilities=@('Godot','Mobile','Context7')
     }
     $plan = @{
@@ -160,7 +163,7 @@ try {
     $null = Invoke-Factory report 'first' 'worker_outcome_conflict'
     $env:FACTORY_WORKER_NOTES = $null
     $failed = Invoke-Factory validate 'first'
-    if ($failed.stage -ne 'quality_gate_failed' -or $failed.gates[0].exitCode -ne 1 -or !(Test-Path -LiteralPath $failed.gates[0].log)) {
+    if ($failed.stage -ne 'quality_gate_failed' -or $failed.gates[0].exitCode -ne 1 -or !$failed.gates[1].skipped -or !(Test-Path -LiteralPath $failed.gates[0].log)) {
         throw 'Quality failure evidence was not preserved.'
     }
     $null = Invoke-Factory publish 'first' 'invalid_workflow_transition'
@@ -172,11 +175,13 @@ try {
         throw 'The correction handoff did not contain the failed check.'
     }
     $null = Invoke-Factory start 'first'
+    Set-Content -LiteralPath (Join-Path $workspace 'scaffold.txt') 'The correction added a scaffold'
+    Invoke-Git $workspace @('add','scaffold.txt')
     $candidate = Commit-Candidate $workspace 'process.exitCode = 0'
     $captured = Submit-Outcome 'first' $corrected.handoff.id 'completed' ''
     if ($captured.outcome.candidate -ne $candidate) { throw 'Factory did not capture the clean worktree candidate.' }
     $success = Invoke-Factory validate 'first'
-    if ($success.stage -ne 'waiting_for_final_approval') { throw 'Successful checks did not wait for final review.' }
+    if ($success.stage -ne 'waiting_for_final_approval' -or !$success.gates[1].passed -or $success.gates[1].skipped) { throw 'Successful checks did not run the new scaffold gate and wait for review.' }
     $env:FACTORY_CORRECTION = '1'
     $null = Invoke-Factory prepare 'first' 'correction_limit'
     $env:FACTORY_CORRECTION = $null

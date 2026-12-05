@@ -2,6 +2,17 @@
 
 Specification: [Software Factory Architecture and Implementation Specification](docs/Software_Factory_Architecture_and_Implementation_Specification.md). The factory and Gateway are separate repositories.
 
+## Dagu project management
+
+| Milestone | Result |
+|---|---|
+| Native project forms and approvals | Implemented creation, import, local registration, listing and approved configuration. Dagu shows a preview before any provisioning or registry update. |
+| Technology and validation | Added seven version-controlled profiles and scaffold-aware gates with explicit skip evidence. The Custom form selects from trusted presets. |
+| Recovery and selector refresh | The authenticated Dagu 2.27.0 fixture proved that one running server accepts the new project immediately after registration. It recovered a lost remote creation response under the original approval without a duplicate, and verified that a running goal retained its configuration snapshot. |
+| Disposable Android project | The fixture registered a private Godot Android project on a non-default branch against a local bare remote and verified import, duplication guards, cancellation and listing. No live GitHub creation was required by the fixture. |
+
+The browser acceptance run submitted and approved a disposable private Godot Android project, opened its Markdown preview in Dagu, and verified the project in the refreshed goal selector. The live authenticated Dagu service loaded the workflow definitions without restarting and its read-only project listing succeeded. See the [operator guide and browser checks](docs/Project_Management_Operations.md).
+
 ## Goal-driven orchestration roadmap
 
 The [Phase 1 assessment](docs/Goal_Driven_Orchestration_Phase_1.md) established the root-run architecture. The [goal-driven operations guide](docs/Goal_Driven_Factory_Operations.md) documents the implementation and the operator workflow.

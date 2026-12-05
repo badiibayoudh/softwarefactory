@@ -7,4 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../config/technology-profiles/*.json" LogicalName="Factory.Technology.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

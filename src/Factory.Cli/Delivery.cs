@@ -7,18 +7,34 @@ namespace Factory;
 
 internal sealed class Delivery(LocalSettings settings, GitWorkspace git, bool fixture, CancellationToken cancellation)
 {
+    private const int IssueBodyLimit = 48_000;
+    private const int IssueJsonLimit = 512 * 1024;
     private readonly string gh = settings.Tools.Single(tool => tool.Id == "gh").Executable;
 
     public async Task<IssueSnapshot> ReadIssue(ProjectProfile profile, int number)
     {
         var issue = fixture
-            ? Plans.Read<IssueSnapshot>(Env.Require("FACTORY_TEST_ISSUE_PATH"), 64 * 1024).Value
-            : JsonSerializer.Deserialize<IssueSnapshot>(await Gh("issue", "view", number.ToString(), "--repo", profile.Repository,
-                "--json", "number,title,body,url,state"), JsonSerializerOptions.Web);
-        var url = $"https://github.com/{profile.Repository}/issues/{number}";
-        if (issue is null || issue.Number != number || !string.Equals(issue.Url, url, StringComparison.OrdinalIgnoreCase) || issue.State != "OPEN" ||
-            string.IsNullOrWhiteSpace(issue.Title) || issue.Title.Length > 256 || string.IsNullOrWhiteSpace(issue.Body) || issue.Body.Length > 24_000)
-            throw new PlanException("issue_not_actionable", "Use an open issue in the trusted repository with a bounded title and actionable requirements and criteria.");
+            ? Plans.Read<IssueSnapshot>(Env.Require("FACTORY_TEST_ISSUE_PATH"), IssueJsonLimit).Value
+            : await FetchIssue(profile.Repository, number);
+        return ValidateIssue(issue, profile.Repository, number, allowClosed: false);
+    }
+
+    internal async Task<IssueSnapshot?> FetchIssue(string repository, int number) =>
+        JsonSerializer.Deserialize<IssueSnapshot>(await Gh(IssueJsonLimit, ["issue", "view", number.ToString(),
+            "--repo", repository, "--json", "number,title,body,url,state"]), JsonSerializerOptions.Web);
+
+    internal static IssueSnapshot ValidateIssue(IssueSnapshot? issue, string repository, int number, bool allowClosed)
+    {
+        var url = $"https://github.com/{repository}/issues/{number}";
+        if (issue is null || issue.Number != number || !string.Equals(issue.Url, url, StringComparison.OrdinalIgnoreCase))
+            throw new PlanException("issue_identity_mismatch", $"Verify that issue #{number} belongs to the registered repository.");
+        if (issue.State != "OPEN" && (!allowClosed || issue.State != "CLOSED"))
+            throw new PlanException("issue_not_actionable", $"Issue #{number} must be open to start or approve work.");
+        if (string.IsNullOrWhiteSpace(issue.Title) || issue.Title.Length > 256 || string.IsNullOrWhiteSpace(issue.Body))
+            throw new PlanException("issue_not_actionable", $"Give issue #{number} a title and a description of the work.");
+        if (issue.Body.Length > IssueBodyLimit)
+            throw new PlanException("issue_body_too_long",
+                $"Issue #{number} has {issue.Body.Length:N0} characters. Keep the issue description within {IssueBodyLimit:N0} characters and link to detailed requirements.");
         return issue;
     }
 
@@ -123,14 +139,21 @@ internal sealed class Delivery(LocalSettings settings, GitWorkspace git, bool fi
         return new(matching[0].GetProperty("number").GetInt32(), matching[0].GetProperty("url").GetString()!);
     }
 
-    internal async Task<string> Gh(params string[] arguments)
+    internal Task<string> Gh(params string[] arguments) => Gh(256 * 1024, arguments);
+
+    private async Task<string> Gh(int outputLimit, string[] arguments)
     {
-        var result = await ProcessRunner.Run(gh, arguments, null, TimeSpan.FromSeconds(30), cancellation,
-            outputLimit: 256 * 1024, environment: new Dictionary<string, string?> { ["GH_PROMPT_DISABLED"] = "1", ["GH_HOST"] = "github.com" });
+        var result = await RunGh(arguments, outputLimit);
         if (result.ExitCode != 0 || result.Truncated) throw new PlanException("github_unavailable",
             $"GitHub CLI {arguments[0]} did not succeed. Verify login, repository permission and connectivity.");
         return result.Output.Trim();
     }
+
+    internal Task<CommandResult> GhResult(params string[] arguments) => RunGh(arguments, 256 * 1024);
+
+    private Task<CommandResult> RunGh(string[] arguments, int outputLimit) =>
+        ProcessRunner.Run(gh, arguments, null, TimeSpan.FromSeconds(30), cancellation, outputLimit,
+            environment: new Dictionary<string, string?> { ["GH_PROMPT_DISABLED"] = "1", ["GH_HOST"] = "github.com" });
 }
 
 internal static partial class Planning
@@ -152,7 +175,8 @@ internal static partial class Planning
             throw new PlanException("invalid_execution_profile", "Configure an interactive-ide profile with both approvals, exactly one worker and a trusted repository/base.");
         if (profile.Validation is not { Commands.Length: >= 1 and <= 12, MaxCorrections: >= 0 and <= 3 } gates ||
             gates.Commands.Any(command => command is null || !GateId().IsMatch(command.Id ?? "") ||
-                command.Tool is not ("dotnet" or "node" or "git" or "python" or "pwsh") ||
+                command.Tool is not ("dotnet" or "node" or "git" or "python" or "pwsh" or "npm" or "godot") ||
+                (command.WhenAny is { } markers && (markers.Length is < 1 or > 12 || markers.Any(marker => !TechnologyProfiles.ValidMarker(marker)))) ||
                 command.TimeoutSeconds is < 1 or > 1800 || command.Arguments is not { Length: <= 32 } ||
                 command.Arguments.Any(arg => arg is null || arg.Length > 1024 || arg.Any(char.IsControl))) ||
             gates.Commands.Select(command => command.Id).Distinct().Count() != gates.Commands.Length ||

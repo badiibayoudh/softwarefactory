@@ -47,7 +47,7 @@ internal sealed class GitWorkspace(bool fixture, CancellationToken cancellation)
         return baseline;
     }
 
-    private async Task CheckOrigin(string repository, string github)
+    public async Task CheckOrigin(string repository, string github)
     {
         var root = await Require(repository, "rev-parse", "--show-toplevel");
         if (!SamePath(root, repository)) throw new PlanException("workspace_not_root", "Select the trusted repository root.");

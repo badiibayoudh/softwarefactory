@@ -5,6 +5,11 @@ namespace Factory;
 
 internal sealed record MergeObservation(string State, string HeadRefOid, string BaseRefName, MergeIdentity? MergeCommit);
 internal sealed record MergeIdentity(string Oid);
+internal sealed record OpenIssue(int Number, string Title);
+internal sealed record OpenIssueChoice(string Repository, int Number, string Title)
+{
+    public string Label() => $"{Repository}#{Number} | {Title}";
+}
 
 internal sealed class GoalDelivery(LocalSettings settings, GitWorkspace git, bool fixture, string root, CancellationToken cancellation)
 {
@@ -61,6 +66,22 @@ internal sealed class GoalDelivery(LocalSettings settings, GitWorkspace git, boo
         return await Issue(repository, issueNumber);
     }
 
+    public async Task<OpenIssueChoice[]> OpenIssues(string repository)
+    {
+        const int limit = 20;
+        var issues = fixture
+            ? ReadFixtures().Where(issue => issue.State == "OPEN" &&
+                issue.Url.Equals($"https://github.com/{repository}/issues/{issue.Number}", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(issue => issue.Number).Take(limit).Select(issue => new OpenIssue(issue.Number, issue.Title)).ToArray()
+            : JsonSerializer.Deserialize<OpenIssue[]>(await github.Gh("issue", "list", "--repo", repository,
+                "--state", "open", "--limit", limit.ToString(), "--json", "number,title"), JsonSerializerOptions.Web)
+                ?? throw new PlanException("invalid_issue_list", "GitHub returned an invalid open-issue list.");
+        return issues.Where(issue => issue.Number > 0 && !string.IsNullOrWhiteSpace(issue.Title))
+            .Select(issue => new OpenIssueChoice(repository, issue.Number,
+                new string(issue.Title.Where(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '.' or ',').Take(100).ToArray()).Trim()))
+            .ToArray();
+    }
+
     private async Task<int?> FindMarkedIssue(string repository, string marker)
     {
         var ids = await github.Gh("api", "--paginate", $"repos/{repository}/issues?state=all&per_page=100",
@@ -70,18 +91,13 @@ internal sealed class GoalDelivery(LocalSettings settings, GitWorkspace git, boo
             : throw new PlanException("duplicate_goal_issues", "Multiple issues match the durable goal marker. Reconcile them before resuming.");
     }
 
-    public async Task<IssueSnapshot> Issue(string repository, int number)
+    public async Task<IssueSnapshot> Issue(string repository, int number, bool allowClosed = true)
     {
         var expected = $"https://github.com/{repository}/issues/{number}";
         var issue = fixture
-            ? ReadFixtures().SingleOrDefault(i => i.Url == expected && i.Number == number)
-            : JsonSerializer.Deserialize<IssueSnapshot>(await github.Gh("issue", "view", number.ToString(), "--repo", repository,
-                "--json", "number,title,body,url,state"), JsonSerializerOptions.Web);
-        if (issue?.Number != number || !string.Equals(issue.Url, expected, StringComparison.OrdinalIgnoreCase) ||
-            issue.State is not ("OPEN" or "CLOSED") || issue.Title is not { Length: >= 1 and <= 256 } ||
-            issue.Body is not { Length: >= 1 and <= 24000 })
-            throw new PlanException("issue_not_actionable", "Verify the approved GitHub issue and its saved repository identity.");
-        return issue;
+            ? ReadFixtures().SingleOrDefault(i => i.Number == number && string.Equals(i.Url, expected, StringComparison.OrdinalIgnoreCase))
+            : await github.FetchIssue(repository, number);
+        return Delivery.ValidateIssue(issue, repository, number, allowClosed);
     }
 
     public async Task<MergeObservation?> Merge(string repository, PullRequest pullRequest)

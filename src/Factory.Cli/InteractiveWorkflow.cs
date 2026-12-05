@@ -246,11 +246,13 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         foreach (var command in run.Profile.Validation!.Commands)
         {
             var timer = Stopwatch.StartNew();
+            var skipped = !TechnologyProfiles.Applies(command, handoff.Workspace);
             CommandResult result;
             try
             {
-                result = await ProcessRunner.Run(command.Tool, command.Arguments, handoff.Workspace,
-                    TimeSpan.FromSeconds(command.TimeoutSeconds), cancellation, environment: ValidationEnvironment);
+                result = skipped
+                    ? new(0, "Skipped. No applicable scaffold marker was found at the repository root.", "", false)
+                    : await TechnologyProfiles.Run(command, handoff.Workspace, cancellation, ValidationEnvironment);
             }
             catch (PlanException error)
             {
@@ -258,7 +260,7 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
             }
             var log = store.RunPath(run.Id, $"gate-{handoff.Attempt}-{command.Id}.log");
             WorkflowStore.WriteText(log, $"Exit: {result.ExitCode}. Timed out: {result.TimedOut}. Output capped: {result.Truncated}.\n{result.Output}\n{result.Error}");
-            results.Add(new(command.Id, result.ExitCode, result.ExitCode == 0, result.Truncated, timer.ElapsedMilliseconds, log, WorkflowStore.Digest(File.ReadAllBytes(log))));
+            results.Add(new(command.Id, result.ExitCode, result.ExitCode == 0, result.Truncated, timer.ElapsedMilliseconds, log, WorkflowStore.Digest(File.ReadAllBytes(log)), skipped));
             await git.Candidate(run, candidate);
         }
 
@@ -272,7 +274,7 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
         var changed = await git.Require(handoff.Workspace, "diff", "--no-ext-diff", "--name-status", run.Profile.BaseCommit, candidate, "--");
         var report = $"## Issue\nRefs {run.Issue.Url}\n\n## Candidate\n{candidate}\n\n## Changed files\n    " +
             changed.Replace("\n", "\n    ") + "\n\n## Checks\n" +
-            string.Join('\n', results.Select(result => $"- {result.Id}: passed ({result.DurationMs} ms, log SHA-256 {result.Sha256})")) +
+            string.Join('\n', results.Select(result => $"- {result.Id}: {(result.Skipped ? "skipped, scaffold absent" : "passed")} ({result.DurationMs} ms, log SHA-256 {result.Sha256})")) +
             $"\n\nRun: {run.Id} · Approved plan SHA-256: {run.PlanDigest}\n";
         if (run.Ticket is { } goalTicket)
         {
@@ -361,7 +363,7 @@ internal sealed class InteractiveWorkflow(LocalSettings settings, bool fixture, 
             if (run.Ticket is not null)
             {
                 // Keep operator criteria in the local reviewed artifact. The PR allows only the explicitly approved issue link.
-                var checks = string.Join('\n', gates.Select(gate => "- " + gate.Id + " passed"));
+                var checks = string.Join('\n', gates.Select(gate => "- " + gate.Id + (gate.Skipped ? " skipped (scaffold absent)" : " passed")));
                 content = Encoding.UTF8.GetBytes(
                     $"Refs {run.Issue.Url}\n\nFactory run {run.Id} validated candidate {candidate}.\n\n## Quality gates\n{checks}\n");
             }

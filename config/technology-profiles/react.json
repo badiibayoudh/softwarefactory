@@ -1,0 +1,63 @@
+{
+  "id": "react",
+  "name": "React",
+  "tools": [
+    "node",
+    "npm"
+  ],
+  "resourceClasses": [
+    "node-build",
+    "browser"
+  ],
+  "mcpCapabilities": [
+    "Context7"
+  ],
+  "documentation": [
+    "README.md",
+    "docs"
+  ],
+  "codingStandards": [
+    "Expose non-interactive build and test scripts and commit the npm lockfile."
+  ],
+  "build": "Run the React application build and tests through npm scripts.",
+  "packaging": "Publish the reviewed static build, or document the required server target.",
+  "commands": [
+    {
+      "id": "npm-install",
+      "tool": "npm",
+      "arguments": [
+        "ci",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "package-lock.json"
+      ]
+    },
+    {
+      "id": "npm-build",
+      "tool": "npm",
+      "arguments": [
+        "run",
+        "build"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "package.json"
+      ]
+    },
+    {
+      "id": "npm-test",
+      "tool": "npm",
+      "arguments": [
+        "test"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "package.json"
+      ]
+    }
+  ]
+}

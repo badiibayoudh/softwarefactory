@@ -1,0 +1,111 @@
+description: Review and update a registered project's settings for future goals
+dotenv: []
+max_active_steps: 1
+params:
+  - name: id
+    type: string
+    description: "Registered Factory project"
+    enum: [unregistered] # FACTORY_PROJECT_SELECTOR
+    required: true
+  - name: name
+    type: string
+    description: "Display name (blank keeps the current name)"
+    default: ""
+  - name: technology
+    type: string
+    description: "Technology profile"
+    enum: [keep, python, dotnet, godot-android, node-typescript, angular, react, custom]
+    default: keep
+  - name: branch
+    type: string
+    description: "Target branch (blank keeps the current branch)"
+    default: ""
+  - name: closure
+    type: string
+    description: "Issue closure policy"
+    enum: [keep, require, reference]
+    default: keep
+  - name: mcpPolicy
+    type: string
+    description: "MCP capabilities"
+    enum: [keep, recommended, none, custom]
+    default: keep
+  - name: mcp
+    type: string
+    description: "Custom MCP list, comma-separated (Godot, Mobile, Context7)"
+    default: ""
+  - name: resources
+    type: string
+    description: "Resource classes, comma-separated (blank keeps the current values); use - to clear"
+    default: ""
+  - name: standards
+    type: string
+    description: "Coding standards, one per line (blank keeps the current values); use - to clear"
+    default: ""
+  - name: documents
+    type: string
+    description: "Repository-relative documentation files, comma-separated; use - to clear"
+    default: ""
+  - name: validation
+    type: string
+    description: "Validation preset (non-default presets apply to Custom projects)"
+    enum: [keep, profile, git-only, python-syntax, dotnet-build-test, npm-build-test]
+    default: keep
+  - name: corrections
+    type: string
+    description: "Maximum validation corrections (0–3; blank uses the current default)"
+    default: ""
+  - name: memory
+    type: string
+    description: "Optional available memory floor in MiB (0 disables it)"
+    default: ""
+steps:
+  - id: preview
+    env:
+      FACTORY_PROJECT_SOURCE: configure
+      FACTORY_PROJECT_ID: ${params.id}
+      FACTORY_PROJECT_NAME: ${params.name}
+      FACTORY_PROJECT_TECHNOLOGY: ${params.technology}
+      FACTORY_PROJECT_BRANCH: ${params.branch}
+      FACTORY_PROJECT_CLOSURE: ${params.closure}
+      FACTORY_PROJECT_MCP_POLICY: ${params.mcpPolicy}
+      FACTORY_PROJECT_MCP: ${params.mcp}
+      FACTORY_PROJECT_RESOURCES: ${params.resources}
+      FACTORY_PROJECT_STANDARDS: ${params.standards}
+      FACTORY_PROJECT_DOCUMENTS: ${params.documents}
+      FACTORY_PROJECT_VALIDATION: ${params.validation}
+      FACTORY_PROJECT_CORRECTIONS: ${params.corrections}
+      FACTORY_PROJECT_MEMORY: ${params.memory}
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
+    run: dotnet "${env.FACTORY_CLI_DLL}" project preview
+    timeout_sec: 180
+    outputs:
+      - name: projectPreviewDigest
+
+  - id: approve_change
+    depends: [preview]
+    action: human.task
+    with:
+      prompt: Review project-preview.md in Artifacts for the account, paths, remote operations, tool warnings and configuration. Approve to apply the saved preview, or cancel to leave it unapplied.
+      form:
+        type: object
+        properties:
+          decision:
+            type: string
+            enum: [approve, cancel]
+          notes:
+            type: string
+            title: Review notes
+            minLength: 1
+            maxLength: 2000
+        required: [decision, notes]
+
+  - id: apply
+    depends: [approve_change]
+    env:
+      FACTORY_PROJECT_APPROVED_PREVIEW: ${steps.preview.outputs.projectPreviewDigest}
+      FACTORY_PROJECT_DECISION: ${steps.approve_change.outputs.decision}
+      FACTORY_PROJECT_REVIEW_NOTE: ${steps.approve_change.outputs.notes}
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
+    run: dotnet "${env.FACTORY_CLI_DLL}" project apply
+    timeout_sec: 420

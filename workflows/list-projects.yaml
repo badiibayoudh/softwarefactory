@@ -1,0 +1,12 @@
+description: Show registered projects, GitHub links, validation configuration and tool warnings
+dotenv: []
+steps:
+  - id: projects
+    env:
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
+    run: dotnet "${env.FACTORY_CLI_DLL}" project list-details
+    timeout_sec: 30
+  - id: refresh_issues
+    depends: [projects]
+    run: dotnet "${env.FACTORY_CLI_DLL}" project refresh-issues
+    timeout_sec: 180

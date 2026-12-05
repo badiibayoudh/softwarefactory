@@ -3,7 +3,7 @@ using System.Text.Json;
 using Factory;
 
 var settings = LocalSettings.Read();
-using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(args is ["run" or "goal", ..] ? 2350 : 25));
+using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(args is ["run" or "goal" or "project", ..] ? 2350 : 25));
 Console.CancelKeyPress += (_, args) => { args.Cancel = true; cancellation.Cancel(); };
 
 try
@@ -46,6 +46,12 @@ try
             Write(new { schemaVersion = 1, resources });
             return resources.Ready ? 0 : 20;
         }
+        case ["project", "preview" or "apply" or "refresh" or "refresh-issues" or "list-details"]:
+        {
+            var projects = new ProjectWorkflow(settings, Env.Get("FACTORY_TEST_MODE") == "1", cancellation.Token);
+            Write(await projects.Execute(args[1]));
+            return 0;
+        }
         case ["project", "list"]:
         {
             Write(new GoalWorkflow(settings, Env.Get("FACTORY_TEST_MODE") == "1", cancellation.Token).Projects());
@@ -82,6 +88,7 @@ try
 }
 catch (PlanException error)
 {
+    Console.Error.WriteLine($"{error.Code}: {error.Message}");
     Write(new { schemaVersion = 1, code = error.Code, message = error.Message });
     return 22;
 }
@@ -138,9 +145,7 @@ static Check CheckQualityProfile()
     {
         return new("quality", false, "quality_profile_invalid");
     }
-    var programs = (Env.Get("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-    var installed = profile.Validation!.Commands.Select(command => command.Tool + (OperatingSystem.IsWindows() ? ".exe" : ""))
-        .Distinct().All(tool => programs.Any(directory => File.Exists(Path.Join(directory.Trim('"'), tool))));
+    var installed = profile.Validation!.Commands.Select(command => command.Tool).Distinct().All(TechnologyProfiles.Available);
     return new("quality", installed, installed ? "quality_profile_ready" : "validation_tool_missing");
 }
 

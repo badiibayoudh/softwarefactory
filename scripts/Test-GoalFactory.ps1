@@ -84,9 +84,9 @@ function Ticket([string] $key, [string[]] $predecessors = @(), [bool] $visual = 
     $value
 }
 function Goal([string] $id) { Factory @('goal','status',$id) }
-function Start-Goal([string] $title, [string] $planning = 'project') {
+function Start-Goal([string] $title, [string] $planning = 'project', [string] $description = 'Make a testable change.') {
     $params = ConvertTo-Json -InputObject @{
-        project='fixture';title=$title;description="Line one of the development goal.$([char]10)Line two preserves formatting."
+        project='fixture';title=$title;description=$description
         constraints='Keep local edits';acceptance='Pass deterministic tests';priority='high';planning=$planning
     } -Compress
     (Api '/dags/goal-intake/start' @{params=$params}).dagRunId
@@ -159,22 +159,23 @@ try {
         FACTORY_CLI_DLL=$factory;FACTORY_GATEWAY_URL='http://127.0.0.1:1/v1'
     }
     Start-Server
-    $goalId = Start-Goal 'Draw a horse'
+    $longDescription = "Goal requirements.$([char]10)" + ('Check <input> & <output>. ' * 1800) + 'Last requirement.'
+    $goalId = Start-Goal 'Draw a horse' -description $longDescription
     $goalDag = "/dag-runs/goal-intake/$goalId"
     $goalDir = Join-Path $env:FACTORY_TEST_STATE_ROOT "goals/$goalId"
-    Wait-Node $goalDag 'planner_input'
+    Wait-Node $goalDag 'generated_planner_input'
     Assert ((Api "$goalDag/artifacts").items.name -contains 'planning-prompt.md') 'The planning prompt is missing from Dagu artifacts.'
     $saved = Get-Content -LiteralPath (Join-Path $goalDir 'goal.json') -Raw | ConvertFrom-Json
-    Assert ($saved.baseCommit -eq $base -and $saved.description.Contains([char]10) -and $saved.context.Contains('Integration fixture')) 'Dagu intake lost project context or multiline text.'
+    Assert ($saved.baseCommit -eq $base -and $saved.description -ceq $longDescription -and $saved.context.Contains('Integration fixture')) 'Dagu intake lost project context or part of the long goal description.'
     Assert ((Get-Content -LiteralPath (Join-Path $repo 'uncommitted.txt') -Raw).Trim() -eq 'preserve dirty checkout') 'Goal intake modified a dirty checkout.'
-    $null = Api "$goalDag/human-tasks/planner_input/complete" @{proposal=''}
+    $null = Api "$goalDag/human-tasks/generated_planner_input/complete" @{proposal=''}
     Wait-Node $goalDag 'proposal_approval'
     Assert ((Issue-Count) -eq 0) 'Issues were created before approval.'
     $revised = $proposal.Clone()
     $revised.summary = 'Revised ticket proposal'
     $null = Api "$goalDag/human-tasks/proposal_approval/push-back" @{FEEDBACK='Improve acceptance criteria'}
-    Wait-Node $goalDag 'planner_input'
-    $null = Api "$goalDag/human-tasks/planner_input/complete" @{proposal=(ConvertTo-Json -InputObject $revised -Depth 10 -Compress)}
+    Wait-Node $goalDag 'generated_planner_input'
+    $null = Api "$goalDag/human-tasks/generated_planner_input/complete" @{proposal=(ConvertTo-Json -InputObject $revised -Depth 10 -Compress)}
     Wait-Node $goalDag 'proposal_approval'
     Assert ((Goal $goalId).revision -eq 2) 'Dagu proposal revision did not persist.'
     $null = Api "$goalDag/human-tasks/proposal_approval/complete" @{decision='approve';notes='Reviewed revised tickets'}
@@ -206,7 +207,8 @@ try {
         }
         $working = Factory @('run','status',$run)
         Assert ($working.stage -eq 'implementation_in_progress' -and $working.goal -eq $goalId) 'Manifest did not reserve and bind the worker.'
-        Assert ((Get-Content -LiteralPath $working.handoff.promptPath -Raw).Contains('Integration fixture')) 'Cline prompt lost goal context.'
+        $workerPrompt = Get-Content -LiteralPath $working.handoff.promptPath -Raw
+        Assert ($workerPrompt.Contains('Integration fixture') -and $workerPrompt.Contains($longDescription)) 'Cline prompt lost the long goal description or project context.'
         Set-Content -LiteralPath (Join-Path $working.handoff.workspace "$($item.key).txt") 'fixture change'
         Git $working.handoff.workspace @('add','.')
         Git $working.handoff.workspace @('commit','-m','fixture candidate') | Out-Null
@@ -242,6 +244,14 @@ try {
     $fallback = Start-Goal 'Check supervised planner fallback' 'gateway'
     $fallbackDag = "/dag-runs/goal-intake/$fallback"
     Wait-Node $fallbackDag 'planner_input'
+    $blankRejected = $false
+    try { $null = Api "$fallbackDag/human-tasks/planner_input/complete" @{proposal=''} }
+    catch {
+        if ([int]$_.Exception.Response.StatusCode -notin 400, 422) { throw }
+        $blankRejected = $true
+    }
+    Assert $blankRejected 'An empty supervised response was accepted.'
+    Wait-Node $fallbackDag 'planner_input'
     Assert ((Goal $fallback).stage -eq 'planning_blocked') 'Unavailable automated planning did not expose the supervised fallback.'
     $single = @{schemaVersion=1;summary='One ticket';approach='One task';tickets=@((Ticket 'one'))}
     $null = Api "$fallbackDag/human-tasks/planner_input/complete" @{proposal=(ConvertTo-Json -InputObject $single -Depth 10 -Compress)}
@@ -273,6 +283,39 @@ try {
     $null = Factory @('goal','publish')
     Assert ((Issue-Count) -eq 5) 'Retry duplicated a GitHub issue.'
     'Supervised Gateway fallback, Dagu rejection, approval binding and lost issue response recovery passed.'
+    $seededIssue = @{
+        number=16;title='Existing issue intake'
+        body="Original issue requirements.$([char]10)" + ('Check <input> & <output>. ' * 1700) + 'Last issue requirement.'
+        url='https://github.com/owner/goal-fixture/issues/16';state='OPEN'
+    }
+    Save-Json (@(Get-Content -LiteralPath $issues -Raw | ConvertFrom-Json) + $seededIssue) $issues
+    $beforeIntake = Get-Content -LiteralPath $issues -Raw
+    $refresh = Factory @('project','refresh-issues')
+    Assert ($refresh.openIssueCount -eq 3 -and $refresh.failures.Count -eq 0) 'Open issue choices were not refreshed.'
+    $params = ConvertTo-Json -InputObject @{
+        project='fixture';existingIssue='owner/goal-fixture#16 | Existing issue intake'
+    } -Compress
+    $reuse = (Api '/dags/goal-intake/start' @{params=$params}).dagRunId
+    $reuseDag = "/dag-runs/goal-intake/$reuse"
+    Wait-Node $reuseDag 'proposal_approval'
+    $reuseDir = Join-Path $env:FACTORY_TEST_STATE_ROOT "goals/$reuse"
+    Assert (!(Test-Path -LiteralPath (Join-Path $reuseDir 'planner-1.md'))) 'Existing issue intake unexpectedly created a planner prompt.'
+    $draft = Factory @('goal','draft-issue',$reuse)
+    Assert ($draft.tickets.Count -eq 1 -and $draft.tickets[0].key -eq 'issue-16') 'The issue draft did not identify the selected ticket.'
+    $null = Api "$reuseDag/human-tasks/proposal_approval/push-back" @{FEEDBACK='Keep the existing public interface.'}
+    for ($i=0; $i -lt 40 -and (Goal $reuse).revision -ne 2; $i++) { Start-Sleep -Milliseconds 200 }
+    Wait-Node $reuseDag 'proposal_approval'
+    $revisedProposal = Get-Content -LiteralPath (Join-Path $reuseDir 'proposal-2.json') -Raw | ConvertFrom-Json
+    Assert ($revisedProposal.tickets[0].description.Contains('Keep the existing public interface.')) 'Existing issue revision did not carry operator feedback into the approved objective.'
+    Assert ((Get-Content -LiteralPath $issues -Raw) -ceq $beforeIntake) 'Goal intake changed GitHub issues before approval.'
+    $null = Api "$reuseDag/human-tasks/proposal_approval/complete" @{decision='approve';notes='Approve planning for original issue'}
+    for ($i=0; $i -lt 40 -and (Goal $reuse).stage -ne 'executing'; $i++) { Start-Sleep -Milliseconds 200 }
+    $linked = Goal $reuse
+    Assert ($linked.stage -eq 'executing' -and $linked.tickets[0].number -eq 16) 'The approved goal did not link the selected issue.'
+    $approvedGoal = Get-Content -LiteralPath (Join-Path $env:FACTORY_TEST_STATE_ROOT "goals/$reuse/goal.json") -Raw | ConvertFrom-Json
+    Assert ($approvedGoal.tickets[0].issue.body -ceq $seededIssue.body) 'Approval did not preserve the selected issue body.'
+    Assert ((Get-Content -LiteralPath $issues -Raw) -ceq $beforeIntake) 'Existing issue intake edited or duplicated the GitHub issue.'
+    'Existing issue selection, planning and original issue reuse passed.'
     $passed = $true
 } finally {
     Stop-Server

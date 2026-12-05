@@ -1,0 +1,49 @@
+{
+  "id": "python",
+  "name": "Python",
+  "tools": [
+    "python"
+  ],
+  "resourceClasses": [
+    "lightweight"
+  ],
+  "mcpCapabilities": [
+    "Context7"
+  ],
+  "documentation": [
+    "README.md",
+    "docs"
+  ],
+  "codingStandards": [
+    "Use explicit dependency metadata and keep graphical acceptance checks separate from syntax validation."
+  ],
+  "build": "Compile root Python scripts and run pytest when pytest configuration exists.",
+  "packaging": "Use a pyproject.toml and a reviewed build backend when packaging a distributable.",
+  "commands": [
+    {
+      "id": "python-syntax",
+      "tool": "python",
+      "arguments": [
+        "-c",
+        "from pathlib import Path; [compile(p.read_bytes(), str(p), 'exec') for p in Path('.').glob('*.py')]"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "*.py"
+      ]
+    },
+    {
+      "id": "pytest",
+      "tool": "python",
+      "arguments": [
+        "-m",
+        "pytest"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "pytest.ini",
+        "conftest.py"
+      ]
+    }
+  ]
+}

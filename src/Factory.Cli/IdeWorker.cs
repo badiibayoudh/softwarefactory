@@ -8,7 +8,7 @@ namespace Factory;
 internal sealed record ExecutionSettings(string Mode = "interactive-ide", int MaxParallelAgents = 1,
     bool RequirePlanApproval = true, bool RequireImplementationApproval = true);
 internal sealed record IdeSettings(bool AutoOpenWorkspace = true, bool ReuseWindow = false);
-internal sealed record ValidationCommand(string Id, string Tool, string[] Arguments, int TimeoutSeconds = 300);
+internal sealed record ValidationCommand(string Id, string Tool, string[] Arguments, int TimeoutSeconds = 300, string[]? WhenAny = null);
 internal sealed record ValidationSettings(ValidationCommand[] Commands, int MaxCorrections = 1);
 internal sealed record WorkerReadiness(bool Ready, string Code, bool VscodeInstalled, bool ClineExtensionInstalled,
     bool ProviderVerified = false);
@@ -60,7 +60,8 @@ internal sealed class IdeWorker(bool fixture) : IWorker
         WriteList(text, "Coding standards", run.Profile.CodingStandards);
         WriteList(text, "MCP capabilities to use when applicable", run.Profile.McpCapabilities);
         WriteList(text, $"Validation profile {run.Profile.ValidationProfile}", run.Profile.Validation?.Commands
-            .Select(command => $"{command.Id}: {command.Tool} {string.Join(' ', command.Arguments)}").ToArray());
+            .Select(command => $"{command.Id}: {command.Tool} {string.Join(' ', command.Arguments)}" +
+                (command.WhenAny is { Length: > 0 } markers ? $" (when present: {string.Join(", ", markers)})" : "")).ToArray());
         if (!string.IsNullOrWhiteSpace(feedback))
             text.AppendLine().AppendLine("## Correction feedback").AppendLine(feedback);
         text.AppendLine().AppendLine("## Deliverables");

@@ -1,0 +1,126 @@
+description: Register an existing checkout or import GitHub into a new local checkout
+dotenv: []
+max_active_steps: 1
+params:
+  - name: source
+    type: string
+    description: "Select an existing local checkout or import from GitHub"
+    enum: [local, import]
+    default: local
+  - name: id
+    type: string
+    description: "Project ID (start with a lowercase letter, then lowercase letters, digits or dashes, up to 40 characters, e.g. my-project)"
+    pattern: '^[a-z][a-z0-9-]{0,39}$'
+    required: true
+  - name: name
+    type: string
+    description: "Display name (defaults to the repository name)"
+    default: ""
+  - name: repository
+    type: string
+    description: "GitHub owner/repository"
+    required: true
+  - name: checkoutPath
+    type: string
+    description: "Absolute local checkout path"
+    required: true
+  - name: technology
+    type: string
+    description: "Technology profile"
+    enum: [python, dotnet, godot-android, node-typescript, angular, react, custom]
+    default: custom
+  - name: branch
+    type: string
+    description: "Target branch (defaults to the remote default branch)"
+    default: ""
+  - name: closure
+    type: string
+    description: "Issue closure policy"
+    enum: [require, reference]
+    default: require
+  - name: mcpPolicy
+    type: string
+    description: "MCP capabilities"
+    enum: [recommended, none, custom]
+    default: recommended
+  - name: mcp
+    type: string
+    description: "Custom MCP list, comma-separated (Godot, Mobile, Context7)"
+    default: ""
+  - name: resources
+    type: string
+    description: "Resource classes, comma-separated (blank uses profile defaults)"
+    default: ""
+  - name: standards
+    type: string
+    description: "Coding standards, one per line (blank uses profile defaults)"
+    default: ""
+  - name: documents
+    type: string
+    description: "Repository-relative documentation files, comma-separated"
+    default: ""
+  - name: validation
+    type: string
+    description: "Validation preset (non-default presets apply to Custom projects)"
+    enum: [profile, git-only, python-syntax, dotnet-build-test, npm-build-test]
+    default: profile
+  - name: corrections
+    type: string
+    description: "Maximum validation corrections (0–3; blank uses the current default)"
+    default: ""
+  - name: memory
+    type: string
+    description: "Optional available memory floor in MiB (0 disables it)"
+    default: ""
+steps:
+  - id: preview
+    env:
+      FACTORY_PROJECT_SOURCE: ${params.source}
+      FACTORY_PROJECT_ID: ${params.id}
+      FACTORY_PROJECT_NAME: ${params.name}
+      FACTORY_PROJECT_REPOSITORY: ${params.repository}
+      FACTORY_PROJECT_PATH: ${params.checkoutPath}
+      FACTORY_PROJECT_TECHNOLOGY: ${params.technology}
+      FACTORY_PROJECT_BRANCH: ${params.branch}
+      FACTORY_PROJECT_CLOSURE: ${params.closure}
+      FACTORY_PROJECT_MCP_POLICY: ${params.mcpPolicy}
+      FACTORY_PROJECT_MCP: ${params.mcp}
+      FACTORY_PROJECT_RESOURCES: ${params.resources}
+      FACTORY_PROJECT_STANDARDS: ${params.standards}
+      FACTORY_PROJECT_DOCUMENTS: ${params.documents}
+      FACTORY_PROJECT_VALIDATION: ${params.validation}
+      FACTORY_PROJECT_CORRECTIONS: ${params.corrections}
+      FACTORY_PROJECT_MEMORY: ${params.memory}
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
+    run: dotnet "${env.FACTORY_CLI_DLL}" project preview
+    timeout_sec: 180
+    outputs:
+      - name: projectPreviewDigest
+
+  - id: approve_change
+    depends: [preview]
+    action: human.task
+    with:
+      prompt: Review project-preview.md in Artifacts for the account, paths, remote operations, tool warnings and configuration. Approve to apply the saved preview, or cancel to leave it unapplied.
+      form:
+        type: object
+        properties:
+          decision:
+            type: string
+            enum: [approve, cancel]
+          notes:
+            type: string
+            title: Review notes
+            minLength: 1
+            maxLength: 2000
+        required: [decision, notes]
+
+  - id: apply
+    depends: [approve_change]
+    env:
+      FACTORY_PROJECT_APPROVED_PREVIEW: ${steps.preview.outputs.projectPreviewDigest}
+      FACTORY_PROJECT_DECISION: ${steps.approve_change.outputs.decision}
+      FACTORY_PROJECT_REVIEW_NOTE: ${steps.approve_change.outputs.notes}
+      FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
+    run: dotnet "${env.FACTORY_CLI_DLL}" project apply
+    timeout_sec: 420

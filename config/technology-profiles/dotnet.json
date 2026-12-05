@@ -1,0 +1,53 @@
+{
+  "id": "dotnet",
+  "name": "C# / .NET",
+  "tools": [
+    "dotnet"
+  ],
+  "resourceClasses": [
+    "dotnet-build"
+  ],
+  "mcpCapabilities": [
+    "Context7"
+  ],
+  "documentation": [
+    "README.md",
+    "docs"
+  ],
+  "codingStandards": [
+    "Keep a root solution or project and include automated tests in the solution."
+  ],
+  "build": "Build and test the root solution using the pinned SDK where global.json is provided.",
+  "packaging": "Use dotnet publish with explicit runtime and configuration.",
+  "commands": [
+    {
+      "id": "dotnet-build",
+      "tool": "dotnet",
+      "arguments": [
+        "build",
+        "--nologo"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "*.sln",
+        "*.slnx",
+        "*.csproj"
+      ]
+    },
+    {
+      "id": "dotnet-test",
+      "tool": "dotnet",
+      "arguments": [
+        "test",
+        "--no-build",
+        "--nologo"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "*.sln",
+        "*.slnx",
+        "*.csproj"
+      ]
+    }
+  ]
+}

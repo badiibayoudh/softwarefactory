@@ -8,7 +8,7 @@ namespace Factory;
 internal sealed record IssueSnapshot(int Number, string Title, string Body, string Url, string State);
 internal sealed record Handoff(string Id, int Attempt, string Workspace, string Branch, string PromptPath);
 internal sealed record WorkerOutcome(string HandoffId, string Result, string? Candidate, string Notes);
-internal sealed record GateEvidence(string Id, int ExitCode, bool Passed, bool Truncated, long DurationMs, string Log, string Sha256);
+internal sealed record GateEvidence(string Id, int ExitCode, bool Passed, bool Truncated, long DurationMs, string Log, string Sha256, bool Skipped = false);
 internal sealed record Review(string EvidenceDigest, string Notes, bool CloseIssueOnMerge = false, bool ManualAcceptanceConfirmed = false);
 internal sealed record PullRequest(int Number, string Url);
 internal sealed record Transition(string Stage, DateTimeOffset At);

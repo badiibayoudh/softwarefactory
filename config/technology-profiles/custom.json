@@ -1,0 +1,19 @@
+{
+  "id": "custom",
+  "name": "Custom",
+  "tools": [],
+  "resourceClasses": [
+    "lightweight"
+  ],
+  "mcpCapabilities": [],
+  "documentation": [
+    "README.md",
+    "docs"
+  ],
+  "codingStandards": [
+    "Record scope and acceptance criteria in the approved ticket."
+  ],
+  "build": "Select an operator-approved validation preset from the native form.",
+  "packaging": "Document the release process before packaging.",
+  "commands": []
+}

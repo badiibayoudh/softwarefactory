@@ -3,11 +3,15 @@
 
 Open [Dagu](http://127.0.0.1:18791/dags) and choose **goal-intake → Start**. Select a registered project, give the goal a title and description, and add constraints, acceptance criteria or a priority as needed. The Factory fetches the project's configured target branch, records the current commit and checks the checkout and GitHub access. It reads registered documentation from that commit. A dirty checkout is recorded and preserved. Implementation runs in a separate worktree.
 
+## Start with an existing issue
+
+Select the registered project and an open **existingIssue** in the **goal-intake** start form. Run **list-projects** and reopen the form to refresh the list. If the issue is outside the list, leave **existingIssue** at **new-goal** and enter its number or GitHub URL in **issueReference**. The title and description are optional for existing issues. With the default **project** planning option, Dagu prepares a one-ticket proposal from the issue and goes directly to **proposal_approval**. Review **proposal.md** and approve it to queue work on the original issue. Select **Request changes** to add scope instructions to a revised proposal. Choose **interactive** or **gateway** if you want a planner to refine the ticket first.
+
 ## Plan and approve
 
-1. Open **Actions → planner_input**. For the browser Gateway, download **planning-prompt.md** from the run's **Artifacts** and give it to your supervised planner through the configured Gateway client. Paste its JSON response into **Structured planner response**. Automated planning requires a verified unattended Gateway transport. When available, it saves the proposal automatically and you can complete the input step with the text field blank.
+1. Open **Actions → planner_input**. For the browser Gateway, download **planning-prompt.md** from the run's **Artifacts** and give it to your supervised planner through the configured Gateway client. Paste its JSON response into **Structured planner response**. Automated planning requires a verified unattended Gateway transport. If it generates a proposal, use **generated_planner_input** to continue with it or paste a replacement.
 2. Open **proposal.md** in **Artifacts** to review the approach, ticket order, criteria, dependencies and quality gates. In **proposal_approval**, choose **approve** or **reject**, enter a review note and select **Complete task**. Leave the selection blank to approve the whole proposal, or enter comma-separated ticket keys with every prerequisite. Choose **Request changes** and explain the changes to edit priorities, adjust criteria, split or combine tickets, or remove work. The revision goes through a fresh review.
-3. After approval, the Factory creates the selected GitHub issues. Each issue records the goal, proposal revision, criteria and links to its prerequisites. The next reconciliation pass queues the first eligible ticket. Use the newest **goal-reconcile** run and its **factory-goals.json** artifact to find issue links and ticket run IDs.
+3. After approval, the Factory creates the selected GitHub issues for a new goal or links the existing issue you selected. Each issue records the goal, proposal revision, criteria and links to its prerequisites. The next reconciliation pass queues the first eligible ticket. Use the newest **goal-reconcile** run and its **factory-goals.json** artifact to find issue links and ticket run IDs.
 
 ## Implement and review a ticket
 
@@ -26,7 +30,11 @@ The initial live run is [horse-goal-smoke](http://127.0.0.1:18791/dags/goal-inta
 
 ## Register another project
 
-Create a project description using `config/projects/smoke-test.json` as an example. Register it once and reload Dagu to refresh the project selector.
+Use **create-project** or **register-project** in Dagu for normal registration. The Factory refreshes the registry selectors as part of the approved operation. See the [project management guide](Project_Management_Operations.md) for field descriptions, previews and recovery.
+
+### CLI setup for fixtures and local automation
+
+Create a project description using `config/projects/smoke-test.json` as an example. Register it once and start Dagu with the project definitions generated from the registry.
 
 ```powershell
 dotnet build src/Factory.Cli -c Release

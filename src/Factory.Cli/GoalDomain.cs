@@ -8,7 +8,8 @@ internal sealed record RegisteredProject(int SchemaVersion, string Id, string Na
     string BaseBranch, string ValidationProfile, string[] ResourceClasses, ValidationSettings Validation,
     string GatewayModel = "auto", string PlanningMode = "interactive", string[]? DocumentPaths = null,
     string[]? ProjectContext = null, string[]? CodingStandards = null, string[]? McpCapabilities = null,
-    string[]? IssueLabels = null, bool RequireIssueClosure = false, ulong? MinimumAvailablePhysicalMiB = null)
+    string[]? IssueLabels = null, bool RequireIssueClosure = false, ulong? MinimumAvailablePhysicalMiB = null,
+    ProjectAutomation? Automation = null)
 {
     public ProjectProfile Profile(string baseline) => new(SchemaVersion, Repository, baseline, ValidationProfile, ResourceClasses,
         BaseBranch, GatewayModel, Validation: Validation, ProjectContext: ProjectContext, CodingStandards: CodingStandards,
@@ -18,7 +19,7 @@ internal sealed record RegisteredProject(int SchemaVersion, string Id, string Na
 internal sealed record DevelopmentGoal(string Id, string DaguRunId, RegisteredProject Project, string BaseCommit, string Gateway,
     string Title, string Description, string Constraints, string Acceptance, string Priority, string Mode, string Context,
     string Stage = "planning", int Revision = 0, string? ProposalDigest = null, string? ApprovedDigest = null,
-    GoalApproval? Approval = null, GoalTicketState[]? Tickets = null, string? Blocker = null, bool CheckoutDirty = false);
+    GoalApproval? Approval = null, GoalTicketState[]? Tickets = null, string? Blocker = null, bool CheckoutDirty = false, IssueSnapshot? SourceIssue = null);
 
 internal sealed record GoalApproval(string ProposalDigest, string[] SelectedKeys, string ReviewNote, DateTimeOffset At);
 internal sealed record GoalProposal(int SchemaVersion, string Summary, string Approach, GoalTicket[] Tickets);
@@ -48,18 +49,36 @@ internal sealed partial class GoalStore(WorkflowStore store)
     private static partial Regex KeyPattern();
     public static bool IsKey(string? value) => value is not null && KeyPattern().IsMatch(value);
 
-    public void Register(RegisteredProject project)
+    public void Register(RegisteredProject project, bool replace = false)
     {
-        if (!IsKey(project.Id) || Env.Notes(project.Name, 100).Length == 0 ||
+        CheckRegistration(project);
+        var path = ProjectPath(project.Id);
+        if (File.Exists(path) && !replace)
+            throw new PlanException("duplicate_project_id", "Choose another project ID or use Configure Project.");
+        WorkflowStore.Write(path, ProjectBytes(project));
+    }
+
+    public static void CheckRegistration(RegisteredProject project)
+    {
+        if (!IsKey(project.Id) || project.Id == "unregistered" || Env.Notes(project.Name, 100).Length == 0 ||
             !Path.IsPathFullyQualified(project.LocalPath) || project.PlanningMode is not ("interactive" or "gateway" or "mock") ||
             project.MinimumAvailablePhysicalMiB is 0 or > 262144 || project.DocumentPaths is { Length: > 16 } ||
             (project.DocumentPaths ?? []).Any(path => string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path) ||
-                path.Split('/', '\\').Any(part => part is "" or "." or "..")) ||
+                path.Split('/', '\\').Any(part => part is "" or "." or ".." || part.Any(char.IsControl) || part.Contains(':'))) ||
             (project.IssueLabels ?? []).Any(label => Env.Notes(label, 50).Length == 0 || label.IndexOfAny([',', '\n', '\r']) >= 0))
             throw new PlanException("invalid_registered_project", "Use a trusted checkout, project key, policy and repository-relative documentation paths.");
         Planning.CheckProfile(project.Profile(new string('0', 40)));
-        SaveFile(ProjectPath(project.Id), project);
     }
+
+    public byte[] ProjectBytes(RegisteredProject project) => JsonSerializer.SerializeToUtf8Bytes(project, Json);
+
+    public string? ProjectDigest(string id)
+    {
+        var path = ProjectPath(id);
+        return File.Exists(path) ? WorkflowStore.Digest(File.ReadAllBytes(path)) : null;
+    }
+
+    public RegisteredProject? FindProject(string id) => File.Exists(ProjectPath(id)) ? Project(id) : null;
 
     public RegisteredProject Project(string id) => File.Exists(ProjectPath(id))
         ? Plans.Read<RegisteredProject>(ProjectPath(id), 64 * 1024).Value
@@ -70,10 +89,15 @@ internal sealed partial class GoalStore(WorkflowStore store)
             .OfType<string>().Where(IsKey).Select(Project)
         : [];
 
+    private string IssueChoicesPath => Path.Combine(store.Root, "open-issue-choices.json");
+    public OpenIssueChoice[] IssueChoices() => File.Exists(IssueChoicesPath)
+        ? Plans.Read<OpenIssueChoice[]>(IssueChoicesPath, 1024 * 1024).Value : [];
+    public void SaveIssueChoices(OpenIssueChoice[] choices) => SaveFile(IssueChoicesPath, choices);
+
     public DevelopmentGoal? Find(string id)
     {
         var file = FilePath(id, "goal.json");
-        try { return Plans.Read<DevelopmentGoal>(file, 1024 * 1024).Value; }
+        try { return Plans.Read<DevelopmentGoal>(file, 2 * 1024 * 1024).Value; }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return null; }
     }
 
@@ -98,7 +122,7 @@ internal sealed partial class GoalStore(WorkflowStore store)
     {
         var path = ManifestPath(id);
         if (!File.Exists(path)) return null;
-        var manifest = Plans.Read<TicketManifest>(path, 64 * 1024).Value;
+        var manifest = Plans.Read<TicketManifest>(path, 1024 * 1024).Value;
         var goal = Read(manifest.GoalId);
         if (manifest.Id != id || goal.ApprovedDigest != manifest.ApprovedProposalDigest ||
             goal.Tickets?.Any(t => t.RunId == id && t.Ticket.Key == manifest.TicketKey && t.Issue?.Number == manifest.IssueNumber) != true ||

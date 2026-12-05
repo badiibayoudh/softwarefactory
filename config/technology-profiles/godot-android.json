@@ -1,0 +1,75 @@
+{
+  "id": "godot-android",
+  "name": "Godot .NET / Android",
+  "tools": [
+    "dotnet",
+    "godot",
+    "adb"
+  ],
+  "resourceClasses": [
+    "dotnet-build",
+    "godot",
+    "android"
+  ],
+  "mcpCapabilities": [
+    "Godot",
+    "Mobile",
+    "Context7"
+  ],
+  "documentation": [
+    "README.md",
+    "docs"
+  ],
+  "codingStandards": [
+    "Keep scenes and project.godot at the project root. Keep generated .godot and Android export files out of Git."
+  ],
+  "build": "Build and test .NET and import the Godot project headlessly when their scaffolds exist.",
+  "packaging": "Use a reviewed Android export preset and validate installed builds on an emulator or device.",
+  "commands": [
+    {
+      "id": "dotnet-build",
+      "tool": "dotnet",
+      "arguments": [
+        "build",
+        "--nologo"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "*.sln",
+        "*.slnx",
+        "*.csproj"
+      ]
+    },
+    {
+      "id": "dotnet-test",
+      "tool": "dotnet",
+      "arguments": [
+        "test",
+        "--no-build",
+        "--nologo"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "*.sln",
+        "*.slnx",
+        "*.csproj"
+      ]
+    },
+    {
+      "id": "godot-import",
+      "tool": "godot",
+      "arguments": [
+        "--headless",
+        "--path",
+        ".",
+        "--editor",
+        "--import",
+        "--quit"
+      ],
+      "timeoutSeconds": 240,
+      "whenAny": [
+        "project.godot"
+      ]
+    }
+  ]
+}

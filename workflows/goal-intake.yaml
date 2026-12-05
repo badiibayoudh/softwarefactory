@@ -1,5 +1,5 @@
 
-description: Submit a development goal, review the proposal, and authorize GitHub issue creation
+description: Plan a new goal or work on an existing GitHub issue, with human approval
 dotenv: []
 max_active_steps: 1
 params:
@@ -8,21 +8,35 @@ params:
     description: Registered Factory project
     enum: [unregistered] # FACTORY_PROJECT_SELECTOR
     required: true
+  - name: existingIssue
+    type: string
+    description: Select an open issue for the chosen project. Run list-projects to refresh the list.
+    enum: [new-goal] # FACTORY_ISSUE_SELECTOR
+    default: new-goal
+  - name: issueReference
+    type: string
+    description: Optional issue number or GitHub issue URL when the issue is outside the list
+    default: ""
+    max_length: 240
   - name: title
     type: string
-    description: Short goal title
-    required: true
+    description: Short goal title (required for a new goal)
+    max_length: 150
+    default: ""
   - name: description
     type: string
-    description: Describe the development goal and its requirements
-    required: true
+    description: Development goal and requirements (required for a new goal; up to 48,000 characters)
+    max_length: 48000
+    default: ""
   - name: constraints
     type: string
-    description: Additional requirements or technical constraints
+    description: Additional requirements or technical constraints (up to 4,000 characters)
+    max_length: 4000
     default: ""
   - name: acceptance
     type: string
-    description: Optional acceptance criteria
+    description: Optional acceptance criteria (up to 4,000 characters)
+    max_length: 4000
     default: ""
   - name: priority
     type: string
@@ -34,6 +48,7 @@ params:
     default: interactive-ide
   - name: planning
     type: string
+    description: The project option uses the selected issue as the plan. Choose interactive or gateway for a planner.
     enum: [project, interactive, gateway]
     default: project
 handler_on:
@@ -47,6 +62,8 @@ steps:
   - id: resolve
     env:
       FACTORY_GOAL_PROJECT: ${params.project}
+      FACTORY_GOAL_EXISTING_ISSUE: ${params.existingIssue}
+      FACTORY_GOAL_ISSUE_REFERENCE: ${params.issueReference}
       FACTORY_GOAL_TITLE: ${params.title}
       FACTORY_GOAL_DESCRIPTION: ${params.description}
       FACTORY_GOAL_CONSTRAINTS: ${params.constraints}
@@ -66,26 +83,55 @@ steps:
     timeout_sec: 420
     outputs:
       - name: plannerStatus
+      - name: plannerInputMode
       - name: planningPrompt
 
   - id: planner_input
     depends: [prepare_proposal]
+    preconditions:
+      - condition: "${steps.prepare_proposal.outputs.plannerInputMode}"
+        expected: manual
+    continue_on:
+      skipped: true
     action: human.task
     with:
-      prompt: "Planner status: ${steps.prepare_proposal.outputs.plannerStatus}. If a proposal was generated, leave the field empty and select Complete task. Otherwise, use planning-prompt.md from Artifacts in a supervised planner, then paste its unformatted JSON response here."
+      prompt: Open planning-prompt.md in Artifacts and submit it through your supervised Gateway client. Paste the resulting JSON object here, then select Complete task.
       form:
         type: object
         properties:
           proposal:
             type: string
             title: Structured planner response
+            minLength: 2
+            maxLength: 24000
+            pattern: '^\s*\{[\s\S]*\}\s*$'
+        required: [proposal]
+
+  - id: generated_planner_input
+    depends: [prepare_proposal]
+    preconditions:
+      - condition: "${steps.prepare_proposal.outputs.plannerInputMode}"
+        expected: generated
+    continue_on:
+      skipped: true
+    action: human.task
+    with:
+      prompt: The Factory generated a proposal. Select Complete task to use it, or paste a replacement JSON object.
+      form:
+        type: object
+        properties:
+          proposal:
+            type: string
+            title: Optional replacement proposal
             default: ""
             maxLength: 24000
 
   - id: proposal
-    depends: [planner_input]
+    depends: [planner_input, generated_planner_input]
     env:
+      FACTORY_GOAL_PLANNER_INPUT_MODE: ${steps.prepare_proposal.outputs.plannerInputMode}
       FACTORY_GOAL_PROPOSAL: ${steps.planner_input.outputs.proposal}
+      FACTORY_GOAL_GENERATED_OVERRIDE: ${steps.generated_planner_input.outputs.proposal}
       FACTORY_ARTIFACT_DIR: ${context.paths.artifacts_dir}
     run: dotnet "${env.FACTORY_CLI_DLL}" goal propose
     timeout_sec: 30
@@ -96,7 +142,7 @@ steps:
     depends: [proposal]
     action: human.task
     with:
-      prompt: "Review proposal.md in Artifacts. Choose approve to authorize GitHub issue creation. Leave the ticket selection empty for all tickets, or enter comma-separated keys with their prerequisites. Use Request changes to revise scope, priorities, criteria, or ticket breakdown."
+      prompt: "Review proposal.md in Artifacts. Choose approve to queue work for the selected issue or authorize issue creation for a new goal. Leave the ticket selection empty for all tickets, or enter comma-separated keys with their prerequisites. Use Request changes to revise scope, priorities, criteria, or ticket breakdown."
       form:
         type: object
         properties:
